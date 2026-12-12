@@ -15,6 +15,36 @@
 
 Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
 
+### Your lists: 13.5.15b, 2026-12-12
+
+- [x] Reproduce the [14b post-merge failure](https://github.com/stevesolun/AdAway/actions/runs/49003989934/job/150730616984)
+  on a fresh Android 14 emulator. The new personal rule was saved and the
+  page contained only that rule, but the old source row remained visible.
+- [x] KT-QA-007: force an interrupted refresh with a real RecyclerView. Check
+  the domain and accessible switch name, not just the Paging snapshot. Move
+  to Paging 3.4.2 for [the upstream fix](https://developer.android.com/jetpack/androidx/releases/paging#3.4.0-beta01).
+  The regression failed twice on 3.3.2. With 3.4.2 the adapter case passed
+  15 times and the existing Room case passed 20 times on Android 14.
+- [x] Separately reproduce a crash on the public 14b APK: add example.org
+  to Blocked, apply and type it rapidly in the search field. Android 14
+  recorded a RecyclerView index error in hosts_lists_list; the VPN stopped.
+  Warned on the 14b release. A retry of the old CI run cannot disprove this.
+- [x] Signed local 15b (130515, SHA-256
+  `9c10d4357da45a2e4fd0bc284f55eadc9f9de99f63d2f1be825e7a760d8c6966`):
+  upgrade preserved first install time and the rule. Resume restored the
+  VPN. Apply a second block, search again, then alternate example.org and
+  example.com with rapid source visibility changes 20 times. Every final
+  row and switch matched; same process and connected VPN each time. Both
+  domains and doubleclick.net gave zero A records; example.net returned
+  two. Android 16 ESET 12.1.4.0 reported no threats for the candidate file;
+  macOS in-depth read-only: 881 scanned, none skipped, no detections.
+- [x] Run both regressions together 12 times on 130515. JVM: 916 passes
+  plus three separately enabled live Git checks. Strict build, signed
+  manifest, checksum, license and APK verification passed locally. Lint:
+  zero errors, 90 warnings. No change to Android permission requests.
+- [ ] Verify the new signed beta independently after protected review and
+  publication. Do not substitute 14b security results for the new artifact.
+
 ### Kotlin migration: Android application, 2026-12-12
 
 Target: migrate the app-owned Android production code in `app/src/main` to Kotlin
@@ -45,8 +75,11 @@ code, native tools or release scripts to hit a language quota.
 - [x] Verify [signed 12b to 14b upgrade](audit-2026-11-25/deep-signoff/galaxy-install-review.md#revised-signed-14b).
   Preserved VPN choice, personal rules and disabled sources; checked fresh DNS
   decisions after manual resume and adding and removing an exception.
-- [ ] Validate the integrated beta through protected CI and verify the
-  independently downloaded release artifacts.
+- [x] 14b: [protected PR #34](https://github.com/stevesolun/AdAway/pull/34),
+  [signed release](https://github.com/stevesolun/AdAway/releases/tag/v13.5.14b),
+  [independently verified artifacts](https://github.com/stevesolun/AdAway/actions/runs/49004741797)
+  and [UX packet](https://github.com/stevesolun/AdAway/actions/runs/49004230949).
+  The post-merge custom-rule defect is tracked separately above.
 
 ### Galaxy installation and non-root VPN, 2026-12-12
 
@@ -59,8 +92,8 @@ code, native tools or release scripts to hit a language quota.
 - [x] Repeat with 14b, including ESET file and app scans, the corrected
   completion bar, a custom list and the rule preview with protection off.
 - [ ] S25-AV-001: resolve the actual Galaxy warning. No emulator scan closes it.
-- [ ] Complete release-matched physical smoke, UX review and protected release
-  verification. 13b is a local test build only.
+- [ ] Complete release-matched physical smoke before stable release. Emulator
+  sign-off, UX review and signed beta publication do not close that gate.
 
 ### Frozen non-root release candidate: 13.5.12b
 

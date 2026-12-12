@@ -52,7 +52,7 @@
                 android:paddingEnd="4dp"
                 android:textColor="@color/ui_text_secondary"
                 android:textSize="14sp"
-                tools:text="13.5.14b" />
+                tools:text="13.5.15b" />
         </LinearLayout>
 
         <LinearLayout

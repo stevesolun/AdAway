@@ -1,5 +1,17 @@
 # Changelog
 
+## 13.5.15b
+
+Android beta. Fixes a crash when searching **Your lists** after applying a
+rule. On 13.5.14b this could also stop Local VPN. Changing a search or hiding
+downloaded rules during a refresh could leave the previous domain and switch
+on screen. The row now follows the final search result.
+
+Install over a matching signed build to keep your settings. Open **Home** and
+turn protection back on if the update stopped it. If upgrading from before
+13.5.14b, follow the filter refresh instructions below.
+Physical-device verification is still pending. Keep device protections on.
+
 ## 13.5.14b
 
 Android beta. [Migration, validation and limits](tasks/audit-2026-11-25/deep-signoff/kotlin-android.md).
