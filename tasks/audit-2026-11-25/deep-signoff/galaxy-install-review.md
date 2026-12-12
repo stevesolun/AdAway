@@ -87,6 +87,17 @@ the current activity, all five dismissal and picker cases passed four
 consecutive times on 15 and three on 16. The sharded Android 15 run also
 exposed an intermittent Discover recovery precondition. The fixture now
 enters the normal Discover tab instead of replacing its internal fragment.
+That change alone did not prevent the timeout in the second shard. The
+preceding preset fixture now seeds a local directory and clears it after use,
+avoiding a background download into the recovery fixture's cache. The
+previously failing check passed in order on a fresh Android 15 guest.
+
+Running the rules search test immediately before the VPN Log test reproduced
+a false allow result (S25-QA-004). The test replaced the Room singleton but
+left the blocker connected to the temporary database. Clearing that model
+when swapping in either direction fixed the pair (1 failure to 2 passes)
+and the 23-test group (3 failures to 23 passes). No production DNS behavior
+was changed for this fixture.
 
 JVM: 783 passed, 3 skipped; debug lint: 0 errors and 33 warnings. Focused
 Android 14 onboarding and preset checks: 11 passed. Android 16 supplemental
@@ -95,6 +106,22 @@ preferences and notification group. The offline notification case passed
 separately in airplane mode. Three callback/exclusion checks and the
 two-application live routing test passed. These overlap the default suite;
 do not add them to its total.
+
+The complete Android 16 debug rerun on the candidate app had 777 passes,
+25 skips and zero failures. Later fixture changes are separate targeted
+checks, not another full run. All 34 artifact identity, manifest input and
+inventory tests passed. A second strict archive, APK and SBOM check passed
+on `d29e41c696a45c4fb1daf154b7ffffd9d55a70a9`. On that same revision
+all five debug UX matrix captures passed. Codex reviewed the 40 screens
+and five layout criteria, with 45 checks verified. Some Discover and Sources
+labels fall back to English in Hebrew mode. This was an AI visual review,
+not physical device evidence. Any later release revision needs its own report.
+
+The stable manifest URL returned HTTP 404. On Android 16 the public 12b
+reported up to date after explicit beta opt-in and Check again. The local
+13b reported inability to check. The signed beta metadata is older than the
+local build and rejected by the manifest version policy. Do not downgrade or
+silently switch users to a beta feed.
 
 Local evidence is in ignored `app/build/reports/audit-2026-12-12/`, including
 `public-12b/current-verification.md`, `verification.md`, the two ESET image

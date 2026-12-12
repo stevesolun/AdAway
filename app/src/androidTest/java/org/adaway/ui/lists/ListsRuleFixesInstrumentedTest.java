@@ -56,6 +56,7 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry;
 import androidx.test.runner.lifecycle.Stage;
 import androidx.viewpager2.widget.ViewPager2;
 
+import org.adaway.AdAwayApplication;
 import org.adaway.R;
 import org.adaway.db.AppDatabase;
 import org.adaway.db.entity.HostListItem;
@@ -818,12 +819,19 @@ public class ListsRuleFixesInstrumentedTest {
         database.hostsListItemDao().insert(item);
     }
 
-    private static AppDatabase swapDatabase(AppDatabase replacement) throws Exception {
+    private AppDatabase swapDatabase(AppDatabase replacement) throws Exception {
         Field field = AppDatabase.class.getDeclaredField("instance");
         field.setAccessible(true);
-        AppDatabase previous = (AppDatabase) field.get(null);
-        field.set(null, replacement);
-        return previous;
+        Field blocker = AdAwayApplication.class.getDeclaredField("adBlockModel");
+        blocker.setAccessible(true);
+        AdAwayApplication app = (AdAwayApplication) context.getApplicationContext();
+        // Models retain their original DAOs even after invalidating the VPN rule cache.
+        synchronized (app) {
+            AppDatabase previous = (AppDatabase) field.get(null);
+            field.set(null, replacement);
+            blocker.set(app, null);
+            return previous;
+        }
     }
 
     private static void awaitDisk() throws InterruptedException {

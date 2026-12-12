@@ -118,6 +118,11 @@ confirm installation. Use **Retry update** after a failed or canceled download o
 installation attempt, or **Check again** when a check fails or update authorization
 has expired.
 
+Update checks default to stable releases. Until this fork publishes a signed
+stable manifest, a stable-only check can report **Unable to check for updates**.
+The **Include beta releases** preference under **More > Preferences > Automatic
+updates** is optional. It does not authorize unsigned updates or downgrades.
+
 ---
 
 ## Architecture

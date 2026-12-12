@@ -33,6 +33,7 @@ import org.adaway.model.source.FilterListCatalog;
 import org.adaway.model.source.SourceModel;
 import org.adaway.model.source.SourceOperationCoordinator;
 import org.adaway.model.source.SourceUpdateService;
+import org.adaway.testing.DiscoverDirectoryFixture;
 import org.adaway.testing.InstrumentedTestState;
 import org.adaway.testing.UiEvidence;
 import org.adaway.ui.home.HomeActivity;
@@ -72,6 +73,8 @@ public class DiscoverQuickPresetInstrumentedTest {
     public void setUp() throws Exception {
         context = ApplicationProvider.getApplicationContext();
         InstrumentedTestState.resetForPassiveRootUi(context, "set up quick preset");
+        // The embedded directory can otherwise finish a network refresh in the next test.
+        DiscoverDirectoryFixture.seed(context);
         clearProfiles();
         database = AppDatabase.getInstance(context);
         drainDiskIo();
@@ -110,6 +113,8 @@ public class DiscoverQuickPresetInstrumentedTest {
                 hostsSourceDao.deleteAll();
             }
             clearProfiles();
+            assertTrue(context.getSharedPreferences("filterlists_cache", Context.MODE_PRIVATE)
+                    .edit().clear().commit());
             InstrumentedTestState.resetForPassiveRootUi(context, "tear down quick preset");
         }
     }
