@@ -126,12 +126,19 @@ public class ReleaseWorkflowRegressionTest {
         assertTrue(download.contains("actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093"));
         assertTrue(download.contains("name: AdAway-directRelease-dry-run"));
         assertTrue(download.contains("path: app/build/minified-startup-apk"));
-        String connected = workflow.substring(workflow.indexOf("  connected-tests:"));
-        assertTrue(connected.contains("needs: build"));
+        int compat = workflow.indexOf("  connected-compatibility:");
+        String connected = workflow.substring(workflow.indexOf("  connected-tests:"), compat);
+        String compatibility = workflow.substring(compat, workflow.indexOf("  connected-gate:"));
+        assertTrue(connected.contains("steps: &device-steps"));
+        assertTrue(compatibility.contains("needs: build"));
+        assertTrue(compatibility.contains("LANE: compat"));
+        assertTrue(compatibility.contains("steps: *device-steps"));
+        assertTrue(download.contains("if: env.LANE == 'compat'"));
         assertTrue(connected.indexOf("Download minified startup APK") >= 0);
         assertTrue(connected.indexOf("Check minified startup")
                 > connected.indexOf(":app:connectedDebugAndroidTest"));
         String smoke = step(workflow, "Check minified startup");
+        assertTrue(smoke.contains("if: env.LANE == 'compat'"));
         assertTrue(smoke.contains("timeout-minutes: 5"));
         assertTrue(smoke.contains("bash scripts/check-minified-startup.sh"));
         assertTrue(smoke.contains("app/build/minified-startup-apk/app-directRelease.apk"));

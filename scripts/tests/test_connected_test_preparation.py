@@ -54,6 +54,9 @@ class ConnectedTestPreparationTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(dir=temporary_root)
         self.addCleanup(self.temporary.cleanup)
         self.checkout = Path(self.temporary.name)
+        (self.checkout / "scripts").mkdir()
+        checker = "scripts/check_connected_results.py"
+        (self.checkout / checker).write_bytes((ROOT / checker).read_bytes())
         self.bin = self.checkout / "bin"
         self.bin.mkdir()
         self.calls = self.checkout / "gradle-calls.jsonl"
@@ -89,7 +92,9 @@ with pathlib.Path(os.environ["TEST_SLEEP_CALLS"]).open("a", encoding="utf-8") as
         return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] \
             if path.exists() else []
 
-    def run_step(self, outcomes, name="Prepare connected test APKs"):
+    def run_step(self, outcomes, name="Prepare connected test APKs", api="37", lane="0"):
+        if self.calls.exists():
+            self.calls.unlink()
         self.outcomes.write_text(json.dumps([
             {"status": status, "output": output} for status, output in outcomes
         ]), encoding="utf-8")
@@ -99,14 +104,16 @@ with pathlib.Path(os.environ["TEST_SLEEP_CALLS"]).open("a", encoding="utf-8") as
             "TEST_GRADLE_CALLS": str(self.calls),
             "TEST_GRADLE_OUTCOMES": str(self.outcomes),
             "TEST_SLEEP_CALLS": str(self.sleeps),
+            "API": api,
+            "LANE": lane,
             "PYTHONDONTWRITEBYTECODE": "1",
         })
         result = subprocess.run(
             ["bash", "--noprofile", "--norc", "-euo", "pipefail", "-c", step_script(name)],
             cwd=self.checkout, env=environment, capture_output=True, text=True, timeout=10,
         )
-        self.assertTrue(self.calls.exists(), result.stdout + result.stderr)
         if name == "Prepare connected test APKs":
+            self.assertTrue(self.calls.exists(), result.stdout + result.stderr)
             for arguments in self.read_calls(self.calls):
                 self.assertEqual(PREPARE_ARGUMENTS, arguments)
         return result
@@ -160,8 +167,6 @@ with pathlib.Path(os.environ["TEST_SLEEP_CALLS"]).open("a", encoding="utf-8") as
         ]
         for output in failures:
             with self.subTest(output=output):
-                if self.calls.exists():
-                    self.calls.unlink()
                 result = self.run_step([(19, output)])
                 self.assertEqual(19, result.returncode, result.stdout + result.stderr)
                 self.assert_attempts(1, [])
@@ -185,13 +190,48 @@ sys.exit(74)
         self.assert_attempts(1, [])
 
     def test_connected_assertion_failure_is_single_shot(self):
-        result = self.run_step([(31, "There were failing tests: java.lang.AssertionError")],
-                               name="Run connected Android tests")
-        self.assertEqual(31, result.returncode, result.stdout + result.stderr)
+        for i in range(4):
+            with self.subTest(shard=i):
+                result = self.run_step([(31, "There were failing tests: java.lang.AssertionError")],
+                                       name="Run connected Android tests", lane=str(i))
+                self.assertEqual(31, result.returncode, result.stdout + result.stderr)
+                self.assert_attempts(1, [])
+                self.assertEqual([[
+                    ":app:connectedDebugAndroidTest", "--dependency-verification=strict", "--stacktrace",
+                    "-Pandroid.testInstrumentationRunnerArguments.numShards=4",
+                    f"-Pandroid.testInstrumentationRunnerArguments.shardIndex={i}",
+                ]], self.read_calls(self.calls))
+
+    def test_compatibility_is_unsharded_and_uses_explicit_classes(self):
+        result = self.run_step([(0, "SUCCESS")], "Run connected Android tests", "34", "compat")
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assert_attempts(1, [])
-        self.assertEqual([[
-            ":app:connectedDebugAndroidTest", "--dependency-verification=strict", "--stacktrace",
-        ]], self.read_calls(self.calls))
+        args = self.read_calls(self.calls)[0]
+        self.assertEqual([":app:connectedDebugAndroidTest", "--dependency-verification=strict",
+                          "--stacktrace"], args[:-1])
+        self.assertTrue(args[-1].startswith("-Pandroid.testInstrumentationRunnerArguments.class="))
+        classes = args[-1].split("=")[1].split(",")
+        self.assertIn("org.adaway.ui.onboarding.OnboardingFirstRunInstrumentedTest", classes)
+        self.assertIn("org.adaway.ui.discover.DiscoverStateRegressionInstrumentedTest", classes)
+        self.assertIn("org.adaway.vpn.VpnServiceNetworkCallbackInstrumentedTest", classes)
+        self.assertIn("org.adaway.broadcast.CommandReceiverSecurityInstrumentedTest", classes)
+
+    def test_invalid_lanes_do_not_start_instrumentation(self):
+        for api, lane in [("34", "0"), ("37", "compat"), ("37", "4"), ("37", ""), ("35", "1")]:
+            with self.subTest(api=api, lane=lane):
+                result = self.run_step([], "Run connected Android tests", api, lane)
+                self.assertNotEqual(0, result.returncode)
+                self.assert_attempts(0, [])
+
+    def test_required_check_rejects_skips_cancellations_and_failures(self):
+        script = step_script("Require every Android job")
+        successful = dict(BUILD="success", SUITE="success", COMPAT="success")
+        for job in successful:
+            for status in ("success", "skipped", "cancelled", "failure", ""):
+                with self.subTest(job=job, status=status):
+                    result = subprocess.run(["bash", "-e", "-c", script],
+                                            env={**successful, job: status}, timeout=5)
+                    self.assertEqual(status == "success", result.returncode == 0)
 
 
 if __name__ == "__main__":
