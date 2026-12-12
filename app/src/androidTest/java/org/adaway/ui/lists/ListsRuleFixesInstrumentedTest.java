@@ -456,6 +456,12 @@ public class ListsRuleFixesInstrumentedTest {
             await("focused toolbar editor", () -> onMainResult(() ->
                     lists.findViewById(toolbarEditorId).isFocused()));
             inst.sendStringSync(query);
+            // Injected keys may still be in the IME queue when sendStringSync returns.
+            await("complete toolbar query", () -> onMainResult(() -> {
+                EditText toolbarEditor = lists.findViewById(toolbarEditorId);
+                return toolbarEditor.hasWindowFocus() && toolbarEditor.isFocused()
+                        && query.contentEquals(toolbarEditor.getText());
+            }));
             onMain(() -> {
                 EditText toolbarEditor = lists.findViewById(toolbarEditorId);
                 assertSame(toolbarEditor, lists.getCurrentFocus());
