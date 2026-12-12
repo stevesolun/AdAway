@@ -280,16 +280,14 @@ public class SecurityHardeningTest {
 
     @Test
     public void atk32_dnsQueryNamesAreNotLoggedToTimber() throws IOException {
-        Path app = appDir();
-        String dnsPacketProxy = readUtf8(
-                app.resolve("src/main/java/org/adaway/vpn/dns/DnsPacketProxy.java"));
-        String dohPacketProxy = readUtf8(
-                app.resolve("src/main/java/org/adaway/vpn/dns/DohPacketProxy.java"));
-
-        assertFalse("VPN DNS proxy must not log raw DNS query names.",
-                dnsPacketProxy.contains("DNS Name %s"));
-        assertFalse("DoH DNS proxy must not log raw DNS query names.",
-                dohPacketProxy.contains("DNS Name %s"));
+        Path dns = appDir().resolve("src/main/kotlin/org/adaway/vpn/dns");
+        String proxy = readUtf8(dns.resolve("DnsPacketProxy.kt"));
+        assertFalse("Keep packet data and host names out of diagnostics.",
+                proxy.contains("Timber") || proxy.contains("android.util.Log") ||
+                        proxy.contains("println(") || proxy.contains("DNS Name %s"));
+        assertFalse("Do not reintroduce the obsolete alternate DNS proxy.",
+                Files.exists(appDir().resolve("src/main/java/org/adaway/vpn/dns/DohPacketProxy.java"))
+                        || Files.exists(dns.resolve("DohPacketProxy.kt")));
     }
 
     @Test
@@ -315,7 +313,7 @@ public class SecurityHardeningTest {
     @Test
     public void atk32_dohBlockRoutesCoverCommonIpv4AndIpv6Providers() throws IOException {
         String dnsServerMapper = readUtf8(
-                appDir().resolve("src/main/java/org/adaway/vpn/dns/DnsServerMapper.java"));
+                appDir().resolve("src/main/kotlin/org/adaway/vpn/dns/DnsServerMapper.kt"));
 
         assertTrue("DoH block routing must include the IPv4 provider table.",
                 dnsServerMapper.contains("DOH_PROVIDER_IPV4"));
@@ -332,7 +330,7 @@ public class SecurityHardeningTest {
         assertTrue("IPv6 DoH routes must use host-prefix /128 routes.",
                 dnsServerMapper.contains("addDohRoutes(routes, DOH_PROVIDER_IPV6, 128)"));
         assertTrue("Production VPN configuration must apply the shared DoH route plan.",
-                dnsServerMapper.contains("for (DohRoute route : commonDohBlockRoutes(includeIpv6))") &&
+                dnsServerMapper.contains("for (route in commonDohBlockRoutes(includeIpv6))") &&
                         dnsServerMapper.contains(
                                 "builder.addRoute(route.address, route.prefixLength)"));
     }

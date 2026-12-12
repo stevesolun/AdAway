@@ -29,7 +29,7 @@ public class DnsQueryResponseTest {
             receiver.setSoTimeout(2000);
             sender.send(new DatagramPacket(payload, payload.length,
                     loopback, receiver.getLocalPort()));
-            assertArrayEquals(payload, DnsQuery.receiveResponse(receiver));
+            assertArrayEquals(payload, DnsQuery.receiveResponse(receiver, new byte[65535]));
         }
     }
 }

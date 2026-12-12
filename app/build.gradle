@@ -243,7 +243,6 @@ dependencies {
     implementation libs.bundles.pcap4j
     implementation libs.dnsjava
     implementation libs.slf4j.android
-    implementation libs.okhttp.dnsoverhttps
 
     // Test related
     testImplementation libs.junit

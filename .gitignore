@@ -5,6 +5,7 @@ local.properties
 .cxx
 .externalNativeBuild
 .gradle
+.kotlin/
 build
 
 # IntelliJ IDEA

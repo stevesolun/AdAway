@@ -66,7 +66,7 @@ public final class DnsPacketTestFixtures {
         }
 
         @Override
-        Optional<InetAddress> getDnsServerFromFakeAddress(InetAddress fakeDnsAddress) {
+        public Optional<InetAddress> getDnsServerFromFakeAddress(InetAddress fakeDnsAddress) {
             return Optional.of(this.dnsServer);
         }
     }

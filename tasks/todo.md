@@ -15,6 +15,29 @@
 
 Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
 
+### Kotlin migration: VPN DNS engine, 2026-12-12
+
+Target: migrate the app-owned Android production code in `app/src/main` to Kotlin
+in independently tested steps. Do not rewrite third-party libraries, generated
+code, native tools or release scripts to hit a language quota.
+
+- [x] Replace the active packet proxy, server mapping and query lifecycle with
+  Kotlin. Keep the existing VPN worker, Room rules, and user settings compatible.
+- [x] Remove the unused alternate proxy and its sole dependency. Retain the
+  active provider routes and guard against logging private query names.
+- [x] Compare the Java and Kotlin builds on the same emulator and run the JVM,
+  Android VPN, build, lint and repository checks. See the
+  [DNS results and limits](audit-2026-11-25/deep-signoff/kotlin-dns.md).
+- [ ] Migrate the remaining VPN worker, model, service and network lifecycle;
+  preserve consent, cache invalidation, reconnect and descriptor ownership.
+- [ ] Move Home and filter management to Kotlin by feature, then remaining
+  screens, settings, application wiring, receivers and utilities. Retain
+  accessibility, selection, retry, rotation and saved-state tests.
+- [ ] Migrate import, backup, updater and remaining models independently of
+  storage. Keep signing, parsing and cancellation checks passing.
+- [ ] Migrate Room entities and DAOs with Kotlin-aware processing. Compare
+  generated schemas and prove upgrade and rollback compatibility before release.
+
 ### Galaxy installation and non-root VPN, 2026-12-12
 
 - [x] Verify the public 12b release separately from the older local build,
