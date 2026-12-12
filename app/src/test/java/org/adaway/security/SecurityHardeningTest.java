@@ -1379,13 +1379,34 @@ public class SecurityHardeningTest {
     public void atk35_androidCiRunsConnectedTestGate() throws IOException {
         String workflow = readUtf8(repoDir().resolve(".github/workflows/android-ci.yml"));
 
-        assertTrue("Android CI must define a connected test job.",
-                workflow.contains("connected-tests:"));
-        assertTrue("Android CI must install an emulator system image.",
-                workflow.contains("system-images;android-34;google_apis;x86_64"));
+        int workers = workflow.indexOf("  connected-tests:\n");
+        int compatibility = workflow.indexOf("  connected-compatibility:\n", workers);
+        int gate = workflow.indexOf("  connected-gate:\n", compatibility);
+        assertTrue("Android CI needs full, compatibility and aggregate jobs.",
+                workers >= 0 && compatibility > workers && gate > compatibility);
+        String full = workflow.substring(workers, compatibility);
+        String required = workflow.substring(gate);
+        assertTrue("Start four independent Android 17 workers alongside the build.",
+                full.contains("shard: [0, 1, 2, 3]") && full.contains("max-parallel: 4")
+                        && full.contains("fail-fast: false") && !full.contains("needs: build")
+                        && full.contains("system-images;android-37.2;google_apis_ps16k;x86_64")
+                        && full.contains("adb shell getconf PAGE_SIZE")
+                        && full.contains("adb shell getprop ro.build.version.sdk")
+                        && full.contains("am instrument -w -r -e log true"));
+        assertTrue("Android 14 remains a compatibility gate.",
+                workflow.substring(compatibility, gate).contains("system-images;android-34;google_apis;x86_64"));
+        assertTrue("Preserve branch protection and reconcile every worker.",
+                required.contains("name: Connected Android tests\n")
+                        && required.contains("needs: [build, connected-tests, connected-compatibility]")
+                        && required.contains("if: always()")
+                        && required.contains("BUILD: ${{ needs.build.result }}")
+                        && required.contains("SUITE: ${{ needs.connected-tests.result }}")
+                        && required.contains("COMPAT: ${{ needs.connected-compatibility.result }}")
+                        && required.contains("pattern: connected-evidence-*")
+                        && required.contains("python3 scripts/check_connected_results.py connected-results")
+                        && !required.contains("continue-on-error"));
         assertTrue("Connected test CI must bound the job so emulator hangs do not run for hours.",
-                workflow.contains("connected-tests:") &&
-                        workflow.contains("timeout-minutes: 50"));
+                full.contains("timeout-minutes: 50"));
         assertTrue("Connected test CI must bound emulator boot separately.",
                 workflow.contains("Boot emulator") &&
                         workflow.contains("timeout-minutes: 20"));
@@ -1396,7 +1417,7 @@ public class SecurityHardeningTest {
                         workflow.contains("mkdir -p \"$ANDROID_AVD_HOME\""));
         assertTrue("Connected test CI must verify the created AVD is visible before launch.",
                 workflow.contains("avd-list-after-create.txt") &&
-                        workflow.contains("grep -Fxq \"adaway-api34\""));
+                        workflow.contains("grep -Fxq \"adaway-api$API\""));
         int connected = workflow.indexOf("- name: Run connected Android tests");
         int startup = workflow.indexOf("- name: Check minified startup", connected);
         assertTrue("Instrumentation must run before the minified startup check.",
@@ -1409,7 +1430,8 @@ public class SecurityHardeningTest {
                         ":app:connectedDebugAndroidTest --dependency-verification=strict --stacktrace"));
         assertTrue("Connected test CI must retain logcat and test reports on failure.",
                 workflow.contains("Upload connected test artifacts") &&
-                        workflow.contains("connected-android-test-artifacts") &&
+                        workflow.contains("connected-android-test-artifacts-${{ env.LANE }}") &&
+                        workflow.contains("connected-evidence-${{ env.LANE }}") &&
                         workflow.contains("app/build/ci-artifacts/**") &&
                         workflow.contains("app/build/outputs/androidTest-results/**") &&
                         workflow.contains("app/build/reports/androidTests/**"));
