@@ -6,6 +6,10 @@ on:
       tag:
         description: "Release tag to verify, for example v13.5.0"
         required: true
+      candidate_run_id:
+        description: "Before stable publication only: tagged build run ID (otherwise leave blank)"
+        required: false
+        default: ""
       expected_cert_sha256:
         description: "Expected release APK signing certificate SHA-256 digest"
         required: true
@@ -19,6 +23,7 @@ on:
         default: ""
 
 permissions:
+  actions: read
   contents: read
   attestations: read
 
@@ -42,15 +47,16 @@ jobs:
         with:
           packages: 'build-tools;36.0.0'
 
-      - name: Download and verify published release artifacts
+      - name: Download and verify release artifacts
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           UPDATE_MANIFEST_PUBLIC_KEY_BASE64: ${{ secrets.UPDATE_MANIFEST_PUBLIC_KEY_BASE64 }}
           TAG: ${{ inputs.tag }}
-          EXPECTED_CERT_SHA256: ${{ inputs.expected_cert_sha256 }}
+          CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
           METADATA_SOURCE_COMMIT: ${{ inputs.metadata_source_commit }}
           METADATA_SOURCE_REF: ${{ inputs.metadata_source_ref }}
+          EXPECTED_CERT_SHA256: ${{ inputs.expected_cert_sha256 }}
         run: |
           set -euo pipefail
 
@@ -75,20 +81,24 @@ jobs:
           rm -rf "$OUT_DIR"
           mkdir -p "$OUT_DIR"
 
-          for ASSET in \
-            "$APK_NAME" \
-            "$APK_NAME.sha256" \
-            "manifest.json" \
-            "manifest.json.sha256" \
-            "adaway.cdx.json" \
-            "adaway.cdx.json.sha256"
-          do
-            gh release download "$TAG" \
-              --repo "${GITHUB_REPOSITORY}" \
-              --pattern "$ASSET" \
-              --dir "$OUT_DIR" \
-              --clobber
-          done
+          if [[ -n "$CANDIDATE_RUN_ID" ]]; then
+            bash scripts/download-staged-release.sh "$CANDIDATE_RUN_ID" "$TAG" "$OUT_DIR"
+          else
+            for ASSET in \
+              "$APK_NAME" \
+              "$APK_NAME.sha256" \
+              "manifest.json" \
+              "manifest.json.sha256" \
+              "adaway.cdx.json" \
+              "adaway.cdx.json.sha256"
+            do
+              gh release download "$TAG" \
+                --repo "${GITHUB_REPOSITORY}" \
+                --pattern "$ASSET" \
+                --dir "$OUT_DIR" \
+                --clobber
+            done
+          fi
 
           APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${APK_NAME}"
           METADATA_ARGS=()

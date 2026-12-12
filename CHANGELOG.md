@@ -1,5 +1,18 @@
 # Changelog
 
+## 13.5.16b
+
+Android beta. Applying a rule with Local VPN on could delay DNS lookups
+for several seconds, making pages appear to lose their connection. AdAway
+now keeps the existing database indexes in place during Apply and repairs
+missing indexes before using them. Blocking and allow rules are unchanged.
+
+The updater now distinguishes a failed verification from an interrupted
+installation and explains when not to retry in English and Hebrew.
+
+Physical phone testing is pending. If a security product blocks the download
+or installation, leave protection on and do not override the warning.
+
 ## 13.5.15b
 
 Android beta. Fixes a crash when searching **Your lists** after applying a

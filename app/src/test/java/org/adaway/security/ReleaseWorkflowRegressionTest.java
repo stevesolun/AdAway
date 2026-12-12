@@ -25,11 +25,44 @@ public class ReleaseWorkflowRegressionTest {
         int end = publish.indexOf("prerelease: ${{ steps.release_tag.outputs.prerelease }}");
         assertTrue(start >= 0 && end > start);
         String body = publish.substring(start, end);
-        assertTrue(body.contains("steps.release_tag.outputs.prerelease == 'true'"));
+        assertTrue(publish.contains("if: steps.release_tag.outputs.channel == 'beta' && "
+                + "steps.release_tag.outputs.prerelease == 'true'"));
         assertTrue(body.contains("Physical-device verification is deferred"));
+        assertTrue(body.indexOf("Stop if a security warning appears") >= 0);
+        assertTrue(body.indexOf("Stop if a security warning appears") < body.indexOf("APK SHA-256"));
+        assertTrue(body.contains("steps.apk_identity.outputs.apk_sha256"));
+        assertTrue(body.contains("steps.apk_identity.outputs.cert_sha256"));
         assertTrue(body.contains("CHANGELOG.md"));
         assertTrue(body.contains("build provenance"));
         assertTrue(body.contains("Do not disable"));
+    }
+
+    @Test
+    public void stableTagStagesVerifiedBytesBeforePhysicalSmokeAndReadiness() throws Exception {
+        String workflow = read(".github/workflows/fork-release-apk.yml");
+        String stage = step(workflow, "Stage verified stable files");
+        String retain = step(workflow, "Retain stable candidate for prepublication checks");
+        assertTrue(workflow.indexOf(stage) > workflow.indexOf("Verify release artifact attestations"));
+        assertTrue(workflow.indexOf(retain) > workflow.indexOf(stage));
+        for (String block : List.of(stage, retain)) {
+            assertTrue(block.contains("if: steps.release_tag.outputs.channel == 'stable'"));
+        }
+        for (String asset : List.of("apk", "update_manifest", "sbom")) {
+            assertTrue(stage.contains("steps." + asset + ".outputs.path"));
+            assertTrue(stage.contains("steps." + asset + ".outputs.sha256_path"));
+        }
+        assertTrue(retain.contains("name: stable-release-candidate"));
+        assertTrue(retain.contains("if-no-files-found: error"));
+        for (String file : List.of("verify-release-artifacts", "physical-release-smoke")) {
+            String check = read(".github/workflows/" + file + ".yml");
+            assertTrue(check.contains("actions: read"));
+            assertFalse(check.contains("contents: write"));
+            assertTrue(check.contains("CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}"));
+            int download = check.indexOf("bash scripts/download-staged-release.sh");
+            int verify = check.indexOf(file.equals("physical-release-smoke")
+                    ? "./scripts/run-release-smoke.ps1" : "./scripts/verify-release-artifacts.sh");
+            assertTrue(download >= 0 && verify > download);
+        }
     }
 
     @Test

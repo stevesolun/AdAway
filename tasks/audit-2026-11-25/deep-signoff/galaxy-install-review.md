@@ -299,3 +299,54 @@ Additional checks on that corrected local APK:
   The app did not crash. All three custom-list blocks and DoubleClick still
   returned no A records, while example.org returned two. This shows eventual
   restart with prior consent, not continuous filtering during boot.
+
+## VPN Apply 13.5.16b
+
+2026-12-13. Android 17, ARM64, 16 KiB pages, unrooted emulator. The
+[15b release](https://github.com/stevesolun/AdAway/releases/tag/v13.5.15b)
+was verified separately from local builds (APK SHA-256
+`18bfc31cc33afcd0da930dfa062b6dd3c7c33ab6900eb862974d620e686ea836`).
+Chrome showed a file warning on the earlier public download attempt. That
+flow was cancelled. The separately verified APK was installed with ADB in
+the disposable guest. No browser or antivirus exception was added.
+
+### DNS timing
+
+Start Local VPN with three current sources, add and apply a personal block
+for example.org, search for it, toggle the switch, then tap Apply. Send 18
+timed A queries to the tunnel DNS server over the next 3.07 s, alternating
+example.org, example.net (allowed), and doubleclick.net (blocked). Match the
+question, transaction ID, flags and presence or absence of answers. Repeat
+with the rule enabled. In the initial 15b run, one direction exceeded the
+6.1 s measurement window; this is not evidence that those packets were lost.
+Repeat both directions with a 15 s deadline and no per-query retries:
+
+| APK | Correct | Over 1 s | Max off | Max on |
+| --- | ---: | ---: | ---: | ---: |
+| Public 15b | 36/36 | 31 | 3273 ms | 2937 ms |
+| Local 16b | 36/36 | 0 | 46 ms | 41 ms |
+| Local 16b repeat under host test load | 36/36 | 0 | 171 ms | 114 ms |
+
+The same guest upgraded in place to 130516 with verified signer, retained
+the personal rule and showed that the VPN had stopped for the update.
+Turning protection back on worked. The APK on the guest matched local
+SHA-256 `249dbede6433aa549c66b7eb7db3bd346e29cb5f08f03632d0602d57567f1fba`.
+These runs support [the index fix](https://github.com/stevesolun/AdAway/issues/37);
+they are not worst-case guarantees or the result for the eventual public APK.
+The separate Android 17 opt-in 5M VPN test measured 177996 ms to publish,
+99 ms for 100 cold lookups, no root export, zero failures. Updater progress,
+retry and layout: 24/24 instrumented checks passed.
+
+### Security scope
+
+ESET Mobile Security 12.1.4.0 from [ESET](https://support.eset.com/en/kb6563-install-eset-mobile-security-for-android-from-an-apk-file),
+module 34316, reported no threats on the named local APK and the installed
+application at 01:06:59. Potentially unwanted and potentially unsafe app
+detection were both enabled for this pair; optional sample feedback was off.
+The macOS in-depth read-only scan of the candidate reported 881 scanned,
+zero skipped, zero detections. Evidence is local under
+`app/build/reports/audit-2026-12-13/vpn-apply/`; use
+`release-proof/candidate-eset-strict-{file,installed}.png` for the pair.
+This does not test premium link protection, Samsung installation or the
+original phone warning. S25-AV-001 remains open. Keep protections enabled
+and do not override warnings.

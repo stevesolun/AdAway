@@ -19,10 +19,10 @@
     <string name="update_downloading_label">Downloading update</string>
     <string name="update_verifying_label">Verifying update</string>
     <string name="update_permission_required_label">Installation permission is required. The update has not been installed.</string>
-    <string name="update_installer_opened_label">Installer opened; installation is not confirmed. You can retry if it was canceled or failed.</string>
-    <string name="update_download_failed_label">The update could not be downloaded. Please retry.</string>
-    <string name="update_verification_failed_label">The downloaded update failed verification and was not opened. Please retry.</string>
-    <string name="update_install_failed_label">Could not start installation. Retry the update.</string>
+    <string name="update_installer_opened_label">Installer opened. Installation is not confirmed. Stop if you see a security warning.</string>
+    <string name="update_download_failed_label">Download failed. If you saw a security warning, do not retry.</string>
+    <string name="update_verification_failed_label">This update failed verification. AdAway did not open it. Do not install this file.</string>
+    <string name="update_install_failed_label">Installation could not start. If you saw a security warning, do not retry.</string>
     <string name="update_metadata_expired_label">Update authorization expired. Check again for fresh update information.</string>
     <string name="update_checking_label">Checking for updates</string>
     <string name="update_last_changelog_title">Last changes</string>

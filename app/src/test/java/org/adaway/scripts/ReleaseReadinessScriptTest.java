@@ -32,10 +32,8 @@ public class ReleaseReadinessScriptTest {
             "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     private static final String RELEASE_CERT_SHA256 =
             "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
-    private static final String UX_PACKET_TEXT =
-            "# UX Matrix Review Packet\n\n" +
-                    "Manual sign-off checklist:\n" +
-                    "- [x] Text is readable without clipping, ellipsizing, or overlap.\n";
+    private static final String UX_PACKET_NAME = "ux-matrix-review.md";
+    private static final String UX_PACKET_TEXT = completeUxPacket();
     private static final String UX_PACKET_SHA256 =
             sha256Hex(UX_PACKET_TEXT.getBytes(StandardCharsets.UTF_8));
 
@@ -172,7 +170,7 @@ public class ReleaseReadinessScriptTest {
             writePassingReleaseArtifactReport(releaseReport, RELEASE_TAG, SOURCE_COMMIT);
             writePassingPhysicalSmokeReport(smokeReport, RELEASE_APK_SHA256,
                     RELEASE_CERT_SHA256, RELEASE_TAG, OTHER_SOURCE_COMMIT);
-            writePassingUxReport(uxReport, SOURCE_COMMIT);
+            writePassingUxReport(uxReport);
             writePassingLicenseReport(licenseReport, SOURCE_COMMIT);
 
             ProcessResult result = runPowerShell(powershell,
@@ -373,7 +371,7 @@ public class ReleaseReadinessScriptTest {
             assertTrue("Readiness report must explain missing UX sign-off provenance.",
                     report.contains("- Status: failed") &&
                             report.contains("Reviewer") &&
-                            report.contains("Review packet") &&
+                            report.contains("Review packet source commit") &&
                             report.contains("Checked items"));
         } finally {
             deleteRecursively(fixture);
@@ -381,76 +379,69 @@ public class ReleaseReadinessScriptTest {
     }
 
     @Test
-    public void releaseReadinessFailsWhenUxPacketHashIsMissing()
-            throws Exception {
+    public void releaseReadinessRequiresMatchingUxPacketAndReport() throws Exception {
         String powershell = findPowerShell();
         assumeTrue("PowerShell is required to exercise the release-readiness script.",
                 powershell != null);
 
-        Path fixture = Files.createTempDirectory("adaway-readiness-ux-packet-hash");
+        Path fixture = Files.createTempDirectory("adaway-readiness-ux-evidence");
         try {
-            Path releaseReport = fixture.resolve("release-artifact-verification-report.md");
-            Path smokeReport = fixture.resolve("release-smoke-report.md");
-            Path uxReport = fixture.resolve("ux-signoff-report.md");
-            Path licenseReport = fixture.resolve("license-boundary-report.md");
-            Path readinessReport = fixture.resolve("release-readiness-report.md");
-            writePassingReleaseArtifactReport(releaseReport);
-            writePassingPhysicalSmokeReport(smokeReport, RELEASE_APK_SHA256,
-                    RELEASE_CERT_SHA256);
-            writeUxReportWithoutPacketHash(uxReport);
-            writePassingLicenseReport(licenseReport);
+            Path release = fixture.resolve("artifact.md");
+            Path smoke = fixture.resolve("smoke.md");
+            Path ux = fixture.resolve("ux.md");
+            Path packet = fixture.resolve(UX_PACKET_NAME);
+            Path license = fixture.resolve("license.md");
+            Path readiness = fixture.resolve("readiness.md");
+            writePassingReleaseArtifactReport(release);
+            writePassingPhysicalSmokeReport(smoke, RELEASE_APK_SHA256, RELEASE_CERT_SHA256);
+            writePassingUxReport(ux);
+            writePassingLicenseReport(license);
+            String command = readinessCommand(release, smoke, ux, license, readiness);
+            String original = readUtf8(ux);
 
-            ProcessResult result = runPowerShell(powershell,
-                    readinessCommand(releaseReport, smokeReport, uxReport, licenseReport,
-                            readinessReport));
+            assertUxRejected(powershell, readinessCommand(release, smoke, ux, null, license,
+                    readiness), readiness, "-UxReviewPacket");
+            String[][] mutations = {
+                    {"- Review packet SHA-256: " + UX_PACKET_SHA256, "", "Review packet SHA-256"},
+                    {UX_PACKET_SHA256, RELEASE_APK_SHA256, "does not match"},
+                    {UX_PACKET_NAME, "other.md", "filename"},
+                    {"- Source commit: " + SOURCE_COMMIT, "- Source commit: " + OTHER_SOURCE_COMMIT,
+                            "Review packet source commit"},
+                    {"Review packet source commit: " + SOURCE_COMMIT,
+                            "Review packet source commit: " + OTHER_SOURCE_COMMIT,
+                            "Review packet source commit"},
+                    {"Checked items: 45", "Checked items: 1", "Checked items"},
+                    {"Issues: 0", "Issues: 0\n- Issues: 1", "exactly one 'Issues'"}
+            };
+            for (String[] mutation : mutations) {
+                writeUtf8(ux, original.replace(mutation[0], mutation[1]));
+                assertUxRejected(powershell, command, readiness, mutation[2]);
+            }
 
-            assertTrue("Readiness must fail when UX sign-off lacks packet hash provenance.",
-                    result.exitCode != 0);
-            String report = readUtf8(readinessReport);
-            assertTrue("Readiness report must explain missing UX packet hash provenance.",
-                    report.contains("- Status: failed") &&
-                            report.contains("Review packet SHA-256"));
+            // Keep the digest in sync so only verification of the packet can catch these.
+            for (String changed : new String[]{
+                    UX_PACKET_TEXT.replace(SOURCE_COMMIT, OTHER_SOURCE_COMMIT),
+                    UX_PACKET_TEXT.replace("[x] home - baseline/", "[ ] home - baseline/"),
+                    UX_PACKET_TEXT.replace("update - baseline/update.png", "home - baseline/home.png")
+            }) {
+                writeUtf8(packet, changed);
+                String hash = sha256Hex(Files.readAllBytes(packet));
+                writeUtf8(ux, original.replace(UX_PACKET_SHA256, hash));
+                assertUxRejected(powershell, command, readiness, "verify-ux-signoff.ps1");
+            }
         } finally {
             deleteRecursively(fixture);
         }
     }
 
-    @Test
-    public void releaseReadinessFailsWhenUxPacketArtifactDoesNotMatchSignOffHash()
-            throws Exception {
-        String powershell = findPowerShell();
-        assumeTrue("PowerShell is required to exercise the release-readiness script.",
-                powershell != null);
-
-        Path fixture = Files.createTempDirectory("adaway-readiness-ux-packet-mismatch");
-        try {
-            Path releaseReport = fixture.resolve("release-artifact-verification-report.md");
-            Path smokeReport = fixture.resolve("release-smoke-report.md");
-            Path uxReport = fixture.resolve("ux-signoff-report.md");
-            Path uxPacket = fixture.resolve("ux-matrix-review.md");
-            Path licenseReport = fixture.resolve("license-boundary-report.md");
-            Path readinessReport = fixture.resolve("release-readiness-report.md");
-            writePassingReleaseArtifactReport(releaseReport);
-            writePassingPhysicalSmokeReport(smokeReport, RELEASE_APK_SHA256,
-                    RELEASE_CERT_SHA256);
-            writePassingUxReport(uxReport);
-            writeUtf8(uxPacket, "# Different checked UX packet\n");
-            writePassingLicenseReport(licenseReport);
-
-            ProcessResult result = runPowerShell(powershell,
-                    readinessCommand(releaseReport, smokeReport, uxReport, uxPacket,
-                            licenseReport, readinessReport));
-
-            assertTrue("Readiness must fail when UX report and packet hashes differ.",
-                    result.exitCode != 0);
-            String report = readUtf8(readinessReport);
-            assertTrue("Readiness report must explain UX packet hash drift.",
-                    report.contains("- Status: failed") &&
-                            report.contains("UX review packet SHA-256") &&
-                            report.contains("does not match"));
-        } finally {
-            deleteRecursively(fixture);
-        }
+    private static void assertUxRejected(String powershell, String command, Path readiness,
+            String reason) throws Exception {
+        Files.deleteIfExists(readiness);
+        ProcessResult result = runPowerShell(powershell, command);
+        assertTrue("Readiness must reject invalid UX evidence: " + reason, result.exitCode != 0);
+        String report = readUtf8(readiness);
+        assertTrue(report, report.contains("- Status: failed") &&
+                report.contains("- UX sign-off: failed") && report.contains(reason));
     }
 
     @Test
@@ -464,18 +455,16 @@ public class ReleaseReadinessScriptTest {
             Path releaseReport = fixture.resolve("release-artifact-verification-report.md");
             Path smokeReport = fixture.resolve("release-smoke-report.md");
             Path uxReport = fixture.resolve("ux-signoff-report.md");
-            Path uxPacket = fixture.resolve("ux-matrix-review.md");
             Path licenseReport = fixture.resolve("license-boundary-report.md");
             Path readinessReport = fixture.resolve("release-readiness-report.md");
             writePassingReleaseArtifactReport(releaseReport);
             writePassingPhysicalSmokeReport(smokeReport, RELEASE_APK_SHA256,
                     RELEASE_CERT_SHA256);
             writePassingUxReport(uxReport);
-            writePassingUxReviewPacket(uxPacket);
             writePassingLicenseReport(licenseReport);
 
             ProcessResult result = runPowerShell(powershell,
-                    readinessCommand(releaseReport, smokeReport, uxReport, uxPacket, licenseReport,
+                    readinessCommand(releaseReport, smokeReport, uxReport, licenseReport,
                             readinessReport));
 
             assertEquals("Readiness must pass when every proof report is complete.\n" +
@@ -490,6 +479,8 @@ public class ReleaseReadinessScriptTest {
                             report.contains("- SBOM: " + RELEASE_SBOM) &&
                             report.contains("- Artifact source commit: " + SOURCE_COMMIT) &&
                             report.contains("- UX review packet SHA-256: " +
+                                    UX_PACKET_SHA256) &&
+                            report.contains("- UX review packet file SHA-256: " +
                                     UX_PACKET_SHA256) &&
                             report.contains("- Release artifact verification: passed") &&
                             report.contains("- Physical release smoke: passed") &&
@@ -594,13 +585,8 @@ public class ReleaseReadinessScriptTest {
 
     private static String readinessCommand(Path releaseReport, Path smokeReport,
             Path uxReport, Path licenseReport, Path readinessReport) {
-        return "$ErrorActionPreference = 'Stop';" +
-                "& " + quote(repoDir().resolve("scripts/verify-release-readiness.ps1")) +
-                " -ReleaseArtifactReport " + quote(releaseReport) +
-                " -PhysicalSmokeReport " + quote(smokeReport) +
-                " -UxSignOffReport " + quote(uxReport) +
-                " -LicenseBoundaryReport " + quote(licenseReport) +
-                " -ReportPath " + quote(readinessReport) + ";";
+        return readinessCommand(releaseReport, smokeReport, uxReport,
+                uxReport.resolveSibling(UX_PACKET_NAME), licenseReport, readinessReport);
     }
 
     private static String readinessCommand(Path releaseReport, Path smokeReport,
@@ -610,7 +596,7 @@ public class ReleaseReadinessScriptTest {
                 " -ReleaseArtifactReport " + quote(releaseReport) +
                 " -PhysicalSmokeReport " + quote(smokeReport) +
                 " -UxSignOffReport " + quote(uxReport) +
-                " -UxReviewPacket " + quote(uxPacket) +
+                (uxPacket == null ? "" : " -UxReviewPacket " + quote(uxPacket)) +
                 " -LicenseBoundaryReport " + quote(licenseReport) +
                 " -ReportPath " + quote(readinessReport) + ";";
     }
@@ -723,36 +709,40 @@ public class ReleaseReadinessScriptTest {
                         "- Launch pid observed: 4242\n");
     }
 
+    private static String completeUxPacket() {
+        StringBuilder packet = new StringBuilder("# UX Matrix Review Packet\n\n")
+                .append("- Source commit: ").append(SOURCE_COMMIT).append("\n\n")
+                .append("Manual sign-off checklist:\n")
+                .append("- [x] Text is readable without clipping, ellipsizing, or overlap.\n")
+                .append("- [x] Touch targets remain reachable and visually stable.\n")
+                .append("- [x] The AdAway bird remains the first-screen brand signal.\n")
+                .append("- [x] FABs, cards, and bottom navigation do not hide primary actions.\n")
+                .append("- [x] RTL variants keep navigation, cards, and rule rows correctly anchored.\n");
+        for (String variant : new String[]{"baseline", "font-1.3", "font-1.6",
+                "font-1.3-rtl", "font-1.6-rtl"}) {
+            packet.append("\n## ").append(variant).append("\n\n- Screens:\n");
+            for (String screen : new String[]{"home", "discover", "sources", "more",
+                    "domain_checker", "onboarding", "custom_rules", "update"}) {
+                packet.append("  - [x] ").append(screen).append(" - ").append(variant)
+                        .append("/").append(screen).append(".png\n");
+            }
+        }
+        return packet.toString();
+    }
+
     private static void writePassingUxReport(Path path) throws IOException {
-        writePassingUxReport(path, SOURCE_COMMIT);
-    }
-
-    private static void writePassingUxReport(Path path, String sourceCommit) throws IOException {
+        writeUtf8(path.resolveSibling(UX_PACKET_NAME), UX_PACKET_TEXT);
         writeUtf8(path,
                 "# UX Sign-Off Report\n\n" +
                         "- Status: passed\n" +
-                        "- Source commit: " + sourceCommit + "\n" +
-                        "- Reviewer: QA Lead\n" +
-                        "- Review packet: ux-matrix-review.md\n" +
+                        "- Source commit: " + SOURCE_COMMIT + "\n" +
+                        "- Review packet source commit: " + SOURCE_COMMIT + "\n" +
+                        "- Reviewer: Fixture\n" +
+                        "- Review packet: " + UX_PACKET_NAME + "\n" +
                         "- Review packet SHA-256: " + UX_PACKET_SHA256 + "\n" +
-                        "- Checked items: 42\n" +
+                        "- Checked items: 45\n" +
                         "- Unchecked items: 0\n" +
                         "- Issues: 0\n");
-    }
-
-    private static void writeUxReportWithoutPacketHash(Path path) throws IOException {
-        writeUtf8(path,
-                "# UX Sign-Off Report\n\n" +
-                        "- Status: passed\n" +
-                        "- Reviewer: QA Lead\n" +
-                        "- Review packet: ux-matrix-review.md\n" +
-                        "- Checked items: 42\n" +
-                        "- Unchecked items: 0\n" +
-                        "- Issues: 0\n");
-    }
-
-    private static void writePassingUxReviewPacket(Path path) throws IOException {
-        writeUtf8(path, UX_PACKET_TEXT);
     }
 
     private static void writePassingLicenseReport(Path path) throws IOException {

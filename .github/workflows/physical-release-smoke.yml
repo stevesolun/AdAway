@@ -6,6 +6,10 @@ on:
       tag:
         description: "Release tag to smoke, for example v13.5.0"
         required: true
+      candidate_run_id:
+        description: "Before stable publication only: tagged build run ID (otherwise leave blank)"
+        required: false
+        default: ""
       expected_cert_sha256:
         description: "Expected release APK signing certificate SHA-256 digest"
         required: true
@@ -23,6 +27,7 @@ on:
         default: ""
 
 permissions:
+  actions: read
   contents: read
   attestations: read
 
@@ -55,6 +60,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
+          CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
+          METADATA_SOURCE_COMMIT: ${{ inputs.metadata_source_commit }}
+          METADATA_SOURCE_REF: ${{ inputs.metadata_source_ref }}
         run: |
           set -euo pipefail
 
@@ -69,13 +77,17 @@ jobs:
           rm -rf "$OUT_DIR"
           mkdir -p "$OUT_DIR"
 
-          for ASSET in "$APK_NAME" "$APK_NAME.sha256" manifest.json manifest.json.sha256 adaway.cdx.json adaway.cdx.json.sha256; do
-            gh release download "$TAG" \
-              --repo "${GITHUB_REPOSITORY}" \
-              --pattern "$ASSET" \
-              --dir "$OUT_DIR" \
-              --clobber
-          done
+          if [[ -n "$CANDIDATE_RUN_ID" ]]; then
+            bash scripts/download-staged-release.sh "$CANDIDATE_RUN_ID" "$TAG" "$OUT_DIR"
+          else
+            for ASSET in "$APK_NAME" "$APK_NAME.sha256" manifest.json manifest.json.sha256 adaway.cdx.json adaway.cdx.json.sha256; do
+              gh release download "$TAG" \
+                --repo "${GITHUB_REPOSITORY}" \
+                --pattern "$ASSET" \
+                --dir "$OUT_DIR" \
+                --clobber
+            done
+          fi
 
           echo "apk_path=$OUT_DIR/$APK_NAME" >> "$GITHUB_OUTPUT"
 
@@ -91,18 +103,18 @@ jobs:
           METADATA_SOURCE_COMMIT: ${{ inputs.metadata_source_commit }}
           METADATA_SOURCE_REF: ${{ inputs.metadata_source_ref }}
         run: |
-          $smokeArgs = @(
-            "-ApkPath", "$env:APK_PATH",
-            "-ExpectedCertSha256", "$env:EXPECTED_CERT_SHA256",
-            "-ReleaseTag", "$env:TAG",
-            "-ReportPath", "release-smoke/release-smoke-report.md"
-          )
+          $smokeArgs = @{
+            ApkPath = $env:APK_PATH
+            ExpectedCertSha256 = $env:EXPECTED_CERT_SHA256
+            ReleaseTag = $env:TAG
+            ReportPath = "release-smoke/release-smoke-report.md"
+          }
           if ($env:METADATA_SOURCE_COMMIT -or $env:METADATA_SOURCE_REF) {
-            $smokeArgs += @("-MetadataSourceCommit", "$env:METADATA_SOURCE_COMMIT",
-              "-MetadataSourceRef", "$env:METADATA_SOURCE_REF")
+            $smokeArgs.MetadataSourceCommit = $env:METADATA_SOURCE_COMMIT
+            $smokeArgs.MetadataSourceRef = $env:METADATA_SOURCE_REF
           }
           if (-not [string]::IsNullOrWhiteSpace($env:DEVICE_SERIAL)) {
-            $smokeArgs += @("-DeviceSerial", "$env:DEVICE_SERIAL")
+            $smokeArgs.DeviceSerial = $env:DEVICE_SERIAL
           }
 
           ./scripts/run-release-smoke.ps1 @smokeArgs

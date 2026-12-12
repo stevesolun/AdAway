@@ -23,6 +23,47 @@ COMMIT = '1' * 40
 OTHER = '2' * 40
 
 
+class StableCandidateTests(unittest.TestCase):
+    def test_candidate_must_belong_to_successful_tagged_release(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            gh = Path(tmp) / 'gh'
+            gh.write_text("""#!/usr/bin/env bash
+set -eu
+case "$*" in
+  'api repos/owner/repo/commits/v13.5.17 --jq .sha') echo "$COMMIT" ;;
+  'api repos/owner/repo/actions/runs/123 --jq '*) echo "$ORIGIN" ;;
+  'run download 123 --repo owner/repo --name stable-release-candidate --dir .')
+    touch downloaded
+    for asset in AdAway_13.5.17.apk manifest.json adaway.cdx.json; do
+      echo file > "$asset"
+      echo digest > "$asset.sha256"
+    done
+    if [[ -n "${PARTIAL:-}" ]]; then rm manifest.json.sha256; fi ;;
+  *) exit 2 ;;
+esac
+""")
+            gh.chmod(0o700)
+            origin = 'push success .github/workflows/fork-release-apk.yml v13.5.17 ' + COMMIT
+            env = dict(PATH=tmp + os.pathsep + os.environ['PATH'], GITHUB_REPOSITORY='owner/repo',
+                       COMMIT=COMMIT, ORIGIN=origin)
+            cmd = ['bash', ROOT / 'scripts/download-staged-release.sh', '123', 'v13.5.17', '.']
+            for overrides in [
+                    {'ORIGIN': origin.replace('push', 'pull_request')},
+                    {'ORIGIN': origin.replace('success', 'failure')},
+                    {'ORIGIN': origin.replace('fork-release-apk', 'android-ci')},
+                    {'ORIGIN': origin.replace('v13.5.17', 'v13.5.18')},
+                    {'ORIGIN': origin.replace(COMMIT, OTHER)},
+                    {'METADATA_SOURCE_REF': 'refs/heads/master'}]:
+                with self.subTest(overrides=overrides):
+                    result = subprocess.run(cmd, cwd=tmp, env={**env, **overrides}, capture_output=True)
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertFalse((Path(tmp) / 'downloaded').exists())
+            result = subprocess.run(cmd, cwd=tmp, env=dict(env, PARTIAL='yes'), capture_output=True)
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn(b'manifest.json.sha256', result.stderr)
+            subprocess.run(cmd, cwd=tmp, env=env, check=True)
+
+
 class ReleaseArtifactIdentityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -470,11 +511,24 @@ class ReleaseArtifactIdentityTests(unittest.TestCase):
     def test_readiness_binds_artifact_not_tooling_revision(self):
         self.verify(attested=True, source=self.verifier)
         smoke = self.smoke(verify_only=False)  # All device operations are the local fake adb.
+        packet = self.case / 'ux-matrix-review.md'
+        lines = ['# UX Matrix Review Packet', '- Source commit: ' + COMMIT,
+                 'Manual sign-off checklist:',
+                 '- [x] Text is readable without clipping, ellipsizing, or overlap.',
+                 '- [x] Touch targets remain reachable and visually stable.',
+                 '- [x] The AdAway bird remains the first-screen brand signal.',
+                 '- [x] FABs, cards, and bottom navigation do not hide primary actions.',
+                 '- [x] RTL variants keep navigation, cards, and rule rows correctly anchored.']
+        screens = ('home', 'discover', 'sources', 'more', 'domain_checker', 'onboarding',
+                   'custom_rules', 'update')
+        for variant in ('baseline', 'font-1.3', 'font-1.6', 'font-1.3-rtl', 'font-1.6-rtl'):
+            lines.extend(['## ' + variant, '- Screens:'])
+            lines.extend(f'  - [x] {screen} - {variant}/{screen}.png' for screen in screens)
+        packet.write_text('\n'.join(lines) + '\n')
         ux = self.case / 'ux.md'
-        ux.write_text('# UX Sign-Off Report\n' + '\n'.join([
-            '- Status: passed', '- Source commit: ' + COMMIT, '- Reviewer: Fixture',
-            '- Review packet: fixture.md', '- Review packet SHA-256: ' + 'a' * 64,
-            '- Checked items: 45', '- Unchecked items: 0', '- Issues: 0']))
+        self.exec([self.pwsh, '-NoProfile', '-File', ROOT / 'scripts/verify-ux-signoff.ps1',
+                   '-ReviewPacket', packet, '-Reviewer', 'Fixture', '-ReportPath', ux],
+                  env=dict(self.case_env, GITHUB_SHA=COMMIT))
         license_report = self.case / 'license.md'
         license_report.write_text('# License Boundary Report\n' + '\n'.join([
             '- Status: passed', '- Source commit: ' + COMMIT, '- Source mode: GitTracked',
@@ -483,7 +537,8 @@ class ReleaseArtifactIdentityTests(unittest.TestCase):
             '- MIT release status: blocked until GPL-derived material is cleared', '- Issues: 0']))
         args = [self.pwsh, '-NoProfile', '-File', ROOT / 'scripts/verify-release-readiness.ps1',
                 '-ReleaseArtifactReport', self.report, '-PhysicalSmokeReport', smoke,
-                '-UxSignOffReport', ux, '-LicenseBoundaryReport', license_report,
+                '-UxSignOffReport', ux, '-UxReviewPacket', packet,
+                '-LicenseBoundaryReport', license_report,
                 '-ReportPath', self.case / 'readiness.md']
         self.exec(args, env=self.case_env)
         original = self.report.read_text()

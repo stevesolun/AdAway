@@ -46,7 +46,7 @@ SHA-256 checksum files for the APK, signed manifest, and SBOM,
 signer-certificate verification, provenance attestations for all six uploaded
 assets, and the SBOM predicate attestation. After the attestations are created,
 the workflow re-runs the canonical artifact verifier with
-`--verify-attestations` before creating the GitHub Release.
+`--verify-attestations` before publishing a beta or staging a stable candidate.
 
 Required repository secrets:
 
@@ -166,7 +166,7 @@ is published under the configured identity.
 
 ### Stable releases
 
-Fork release tags publish the direct APK through
+Fork release tags build the direct APK for
 [GitHub releases](https://github.com/stevesolun/AdAway/releases). Store
 releases such as F-Droid are separate store/build-pipeline work and should use
 the normal `release` variant, not the direct APK updater variant.
@@ -177,10 +177,10 @@ version and signed tag for a corrected release.
 Once ready, create and push a signed tag on this GitHub repository using
 `vX.Y.Z` format (or `vX.Y.Zb` for pre-releases). Tags ending in `b` are
 published as GitHub pre-releases and use the `beta` update-manifest channel;
-all other release tags use the `stable` channel. The workflow imports
-`RELEASE_TAG_PUBLIC_KEY_BASE64`, runs `git verify-tag`, creates the GitHub
-release with fixed GPL boundary wording, disables generated release notes, and
-uploads:
+stable tags use the `stable` channel but **do not publish a release**.
+The workflow imports `RELEASE_TAG_PUBLIC_KEY_BASE64`, runs `git verify-tag`
+and produces these six files. Beta publication disables generated release notes
+and uses fixed security, testing and GPLv3+ disclosures.
 
 * `AdAway_<version>.apk`
 * `AdAway_<version>.apk.sha256`
@@ -188,6 +188,27 @@ uploads:
 * `manifest.json.sha256`
 * `app/build/reports/sbom/adaway.cdx.json`
 * `app/build/reports/sbom/adaway.cdx.json.sha256`
+
+For stable tags, the signed-tag run retains these files as the
+`stable-release-candidate` Actions artifact for 14 days. This is not private
+storage. It is not a GitHub Release and does not enter the public update feed.
+
+1. On the tagged revision, run **Verify release artifacts** and **Physical
+   release smoke** with the same `tag`, independent certificate pin and
+   `candidate_run_id` of that signed-tag build. Leave both refresh fields
+   blank. Each consumer verifies the successful workflow, tag and source
+   commit before downloading; both still require the signed bundle and
+   attestations. Post-publication checks leave `candidate_run_id` blank.
+2. Complete the UX review on that exact APK and run **Verify release
+   readiness** with the four report run IDs below. A maintainer must also
+   resolve outstanding installation-safety reports, including S25-AV-001.
+   An ADB launch does not test browser installation or clear an antivirus
+   warning. Do not proceed while either check is outstanding.
+3. After sign-off, a maintainer publishes those six attested files unchanged
+   against the existing signed tag, with the APK hash, signing certificate
+   fingerprint, security guidance and GPLv3+ release notice. Never rebuild
+   or rename assets for promotion. Reverify the public files. If evidence
+   or signed metadata expires first, start with a new version and tag.
 
 Android CI runs an offline check of the generated attestation arguments with
 the installed GitHub CLI before tag time. To run that same check locally, use
@@ -262,7 +283,7 @@ wrapper on GitHub-hosted Linux runners.
 
 The local pre-attestation check above verifies real APK identity and signed metadata,
 but reports artifact provenance as `not-verified`; it cannot satisfy readiness.
-Release smoke is a post-publish check and requires all six published artifacts
+Release smoke requires all six staged or published artifacts
 and their GitHub attestations. Install JDK 21, PowerShell, GitHub CLI with read
 access, and Android build-tools 36.0.0; set `ANDROID_HOME` or `ANDROID_SDK_ROOT`.
 Supply a trusted release certificate pin and `UPDATE_MANIFEST_PUBLIC_KEY_BASE64`
@@ -358,6 +379,8 @@ a reviewer, review packet, `Source commit`, `Review packet source commit`,
 `Review packet SHA-256`, checked item count, `Unchecked items: 0`, and
 `Issues: 0`. The checked `ux-matrix-review.md` must carry the same source
 commit as the verifier run; stale packets from another source revision fail.
+Provide the checked packet itself using `-UxReviewPacket`. Final readiness
+reruns its 45 checks and compares the source, name, hash and results.
 Generate and review the packet using the
 [UX matrix instructions](README.md#ux-matrix-review-packet). Preserve the generated
 packet structure and complete every required checklist item; omitted or duplicate

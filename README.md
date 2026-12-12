@@ -89,6 +89,9 @@ Local VPN mode on Android 15, version 13.5.14b.
 
 ### Download APK (Quickest)
 
+**Stop if a download or security warning appears.** Keep security features on.
+Do not retry a blocked installation or make an exception for AdAway.
+
 1. Go to [**Releases**](https://github.com/stevesolun/AdAway/releases) and select
    the release or beta you intend to install.
 2. Download its `AdAway_<version>.apk` asset and read its upgrade notes.
@@ -96,8 +99,7 @@ Local VPN mode on Android 15, version 13.5.14b.
 4. **Switching from upstream or a differently signed build?** Android cannot install this APK over it. Before uninstalling, export the rules and sources you want to keep to a file outside the app. Uninstalling removes app data. The JSON backup does not include preferences.
 5. Only proceed if you trust the source and your device permits the installation. For a new installation, choose **Local VPN** and tap **Start protection**. Use **More → Backup & Restore** to restore a compatible backup, then update the sources.
 
-**If an antivirus or download warning appears, stop.** Do not turn off security
-features or make an exception for the app. Check the version and the SHA-256
+To investigate a warning, check the version and the SHA-256
 of the file against the release. A matching checksum identifies the file; it
 does not establish that the file is safe. A blocked link and a detection on an
 APK are different issues. Include the release URL, warning source and detection
@@ -118,8 +120,8 @@ Do not share your DNS history, backup or device identifiers.
 For this fork's prior beta signing compatibility, follow the
 [changelog's upgrade notes](CHANGELOG.md). The in-app updater reports download,
 verification, and installer progress separately; opening the installer does not
-confirm installation. Use **Retry update** after a failed or canceled download or
-installation attempt, or **Check again** when a check fails or update authorization
+confirm installation. Use **Retry update** for an interrupted download or installation
+only if there was no security warning. Use **Check again** when a check fails or update authorization
 has expired.
 
 Update checks default to stable releases. Until this fork publishes a signed
@@ -390,8 +392,10 @@ The UX sign-off report must come from `verify-ux-signoff.ps1` and include a
 reviewer, review packet, `Source commit`, `Review packet source commit`,
 `Review packet SHA-256`, checked item count, `Unchecked items: 0`, and
 `Issues: 0`; do not use hand-written pass markers.
-When `-UxReviewPacket` is provided, final readiness also hashes the checked
-review packet and requires the same review packet hash as the sign-off report.
+Final readiness requires `-UxReviewPacket`. It rechecks all 45 items, verifies
+the packet's source revision against the artifact, and requires the same
+review packet name, the same review packet hash and the same results as the
+sign-off report.
 The generated `release-readiness-report.md` repeats the release tag, APK, APK
 SHA-256, SBOM, artifact source commit, and UX review packet hash, then records
 `Release artifact report SHA-256`, `Physical smoke report SHA-256`,
@@ -399,13 +403,16 @@ SHA-256, SBOM, artifact source commit, and UX review packet hash, then records
 summary is tied to the exact proof reports it consumed.
 
 For CI-backed final aggregation, run the manual
-`.github/workflows/verify-release-readiness.yml` workflow after the post-publish
+`.github/workflows/verify-release-readiness.yml` workflow after the
 artifact verifier, physical release smoke, UX sign-off, and release
 license-boundary reports exist. Provide the run IDs for
 `release-artifact-verification-report`, `physical-release-smoke-report`, and
 `release-license-boundary-reports`, plus `ux_signoff_run_id`, the run that
 uploaded the generated `ux-signoff-report` and checked `ux-matrix-review.md`.
 Successful runs upload a `release-readiness-report` artifact.
+For a stable candidate, use the [staged bundle](RELEASING.md#stable-releases)
+for verification and physical smoke before publishing. Beta tags are public
+prereleases and do not count as stable sign-off.
 
 ### Production Signing
 
