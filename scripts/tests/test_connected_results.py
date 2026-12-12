@@ -14,12 +14,19 @@ class ConnectedResultsTests(unittest.TestCase):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        self.tests = [(name, "testMethod") for name in check.COMPAT_CLASSES]
+        self.tests = [
+            ("org.adaway.helper.NotificationHelperChannelInstrumentedTest",
+             "blockedChannelSuppressesAlertsWhileAppNotificationsAreEnabled"),
+            ("org.adaway.helper.NotificationHelperChannelInstrumentedTest",
+             "channelResetStopsPreparedForegroundVpnBeforeDeletion"),
+        ]
+        self.tests.extend((name, "testMethod") for name in check.COMPAT_CLASSES
+                          if name != self.tests[0][0])
+        self.compat = self.tests.copy()
         self.tests.extend(("org.adaway.OtherTest", f"test{i}") for i in range(8))
         self.shards = [self.tests[i::4] for i in range(4)]
         for index, tests in enumerate(self.shards):
             self.write_report(index, tests)
-        self.compat = self.tests[:len(check.COMPAT_CLASSES)]
         self.write_report("compat", self.compat)
         self.log = self.lane(0) / "discovery.txt"
         self.write_discovery(self.tests)
@@ -58,6 +65,17 @@ class ConnectedResultsTests(unittest.TestCase):
         self.write_report(0, self.shards[0], skipped=1)
         self.write_report("compat", self.compat, skipped=2)
         check.verify(self.root)
+
+    def test_unexpected_skip_cannot_replace_an_allowed_skip_on_either_platform(self):
+        # The security test follows the two allowed notification assumptions.
+        self.assertIn("CommandReceiverSecurity", self.tests[2][0])
+        self.write_report(2, self.shards[2], skipped=1)
+        with self.assertRaisesRegex(ValueError, "Android 17: unexpected skips"):
+            check.verify(self.root)
+        self.write_report(2, self.shards[2])
+        self.write_report("compat", self.compat[2:] + self.compat[:2], skipped=1)
+        with self.assertRaisesRegex(ValueError, "Android 14: unexpected skips"):
+            check.verify(self.root)
 
     def test_missing_device_and_empty_report(self):
         (self.lane(3) / "TEST-device.xml").unlink()
@@ -102,11 +120,12 @@ class ConnectedResultsTests(unittest.TestCase):
         self.write_report(2, self.shards[2], failure=True)
         with self.assertRaisesRegex(ValueError, "failing"):
             check.verify(self.root)
-        self.write_report(2, self.shards[2], skipped=2)
-        with patch.object(check, "MAX_SKIPS", 1), self.assertRaisesRegex(ValueError, "skip count"):
+        self.write_report(2, self.shards[2])
+        self.write_report(0, self.shards[0], skipped=1)
+        with patch.object(check, "MAX_SKIPS", 0), self.assertRaisesRegex(ValueError, "skip count"):
             check.verify(self.root)
-        self.write_report("compat", self.compat, skipped=3)
-        with self.assertRaisesRegex(ValueError, "skip count"):
+        self.write_report("compat", self.compat, skipped=2)
+        with patch.object(check, "MAX_COMPAT_SKIPS", 1), self.assertRaisesRegex(ValueError, "skip count"):
             check.verify(self.root)
 
 

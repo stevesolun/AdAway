@@ -697,28 +697,35 @@ public class ListsRuleFixesInstrumentedTest {
         launch(BLOCKED_HOSTS_TAB);
         awaitRow(BLOCKED_HOSTS_TAB, HOST, true);
         clickRule(useRow);
-        awaitDialog();
+        // A visible dialog can still be waiting for Android to route touches and Back to it.
+        await("confirmation ready for input", () -> onMainResult(() -> {
+            View root = dialogOrNull();
+            return root != null && root.isAttachedToWindow() && root.isLaidOut()
+                    && root.hasWindowFocus();
+        }));
         if ("no".equals(cancellation)) {
             onMain(() -> dialog().findViewById(android.R.id.button2).performClick());
         } else if ("back".equals(cancellation)) {
             pressBackOnDialog();
         } else {
-            Rect bounds = new Rect();
-            int[] windowTouchSlop = new int[1];
-            onMain(() -> {
+            Rect outside = new Rect();
+            onActivity(activity -> {
                 View root = dialog();
+                activity.getWindow().getDecorView().getWindowVisibleDisplayFrame(outside);
                 int[] location = new int[2];
                 root.getLocationOnScreen(location);
-                bounds.set(location[0], location[1], location[0] + root.getWidth(),
-                        location[1] + root.getHeight());
-                windowTouchSlop[0] = ViewConfiguration.get(root.getContext())
-                        .getScaledWindowTouchSlop();
+                // Stay inside the app and well beyond the density-scaled dialog edge.
+                int clearance = ViewConfiguration.get(activity).getScaledWindowTouchSlop() + 1;
+                int above = location[1] - clearance;
+                int below = location[1] + root.getHeight() + clearance;
+                if (above - outside.top > outside.bottom - below) {
+                    outside.bottom = above;
+                } else {
+                    outside.top = below;
+                }
+                assertFalse("No tappable area outside the confirmation", outside.isEmpty());
             });
-            // Window ignores near-edge taps within its density-scaled outside-touch tolerance.
-            int clearance = windowTouchSlop[0] + 1;
-            assertTrue("Confirmation must leave a touch target beyond window touch slop",
-                    bounds.top > clearance);
-            injectTap(bounds.centerX(), bounds.top - clearance);
+            injectTap(outside.centerX(), outside.centerY());
         }
         await("confirmation dismissed", () -> onMainResult(() -> dialogOrNull() == null));
         awaitDisk();
@@ -996,12 +1003,6 @@ public class ListsRuleFixesInstrumentedTest {
     }
 
     private static void pressBackOnDialog() {
-        // Visibility alone does not mean this window is ready to receive Back.
-        await("confirmation window focused for Back", () -> onMainResult(() -> {
-            View root = dialogOrNull();
-            return root != null && root.isAttachedToWindow() && root.isLaidOut()
-                    && root.hasWindowFocus();
-        }));
         long downTime = SystemClock.uptimeMillis();
         for (int action : new int[]{KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
             KeyEvent event = new KeyEvent(downTime, SystemClock.uptimeMillis(), action,

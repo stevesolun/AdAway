@@ -10,6 +10,35 @@ SHARDS = 4
 MIN_TESTS = 1054
 MAX_SKIPS = 26
 MAX_COMPAT_SKIPS = 2
+# Only reviewed, opt-in or permission-dependent tests may skip on a clean emulator.
+ALLOWED_SKIPS = {
+    "org.adaway.helper.NotificationHelperChannelInstrumentedTest#blockedChannelSuppressesAlertsWhileAppNotificationsAreEnabled",
+    "org.adaway.helper.NotificationHelperChannelInstrumentedTest#channelResetStopsPreparedForegroundVpnBeforeDeletion",
+    "org.adaway.model.backup.AppBackupAgentPlatformInstrumentedTest#restoredPlatformBackupStateIsPresent",
+    "org.adaway.model.backup.AppBackupAgentPlatformInstrumentedTest#seedPlatformBackupState",
+    "org.adaway.model.root.RootModelApplyInstrumentedTest#rootModelApplyWritesGeneratedHostsFileToWritableSystem",
+    "org.adaway.model.source.SourceLoaderPerformanceTest#parseInsertSyncAndRootApply_requestedScale_recordsBenchmark",
+    "org.adaway.model.source.SourceLoaderPerformanceTest#rootModelCreateHostsFile_requestedRows_recordsWriteBenchmark",
+    "org.adaway.model.source.SourceLoaderPerformanceTest#sqlUpdateDedupAndCarryForward_requestedScale_recordsBenchmark",
+    "org.adaway.model.source.VpnPublicationTest#optInFiveMillionVpnRulesWithDefaultWildcards",
+    "org.adaway.model.update.ApkDownloadProviderInstrumentedTest#systemProviderBroadcastReachesReceiverAndRejectsUntrustedBytes",
+    "org.adaway.ui.hosts.FilterListsNotificationNavigationInstrumentedTest#postedNotificationToMatchingSubscription",
+    "org.adaway.ui.hosts.ScheduleBackupNotificationInstrumentedTest#exerciseBackupNotificationCase",
+    "org.adaway.ui.prefs.PrefsLiveConfigurationInstrumentedTest#ipv6SwitchReplacesTunnelInBothDirectionsAcrossRecreation",
+    "org.adaway.ui.prefs.PrefsLiveConfigurationInstrumentedTest#monitorSwitchReplacesWorkerInBothDirectionsAcrossRecreation",
+    "org.adaway.ui.prefs.PrefsVpnRestartInstrumentedTest#bypassPreferenceReplacesTunnelWithoutStoppingService",
+    "org.adaway.vpn.LegacyVpnBoundRequestLifecycleInstrumentedTest#bindStartRepeatStopWhileBoundRestartAndUnbindOwnExactlyOneRequest",
+    "org.adaway.vpn.LegacyVpnNetworkCallbackLiveInstrumentedTest#realRegistrationDeliversAReadyNonVpnSelection",
+    "org.adaway.vpn.LegacyVpnNetworkCallbackLiveInstrumentedTest#realSameTransportReplacementWithOldNetworkStillReportedAndVpnUnchanged",
+    "org.adaway.vpn.VpnDnsTunnelInstrumentedTest#udpDnsTraversesPreparedVpnTunnel",
+    "org.adaway.vpn.VpnLifecycleInstrumentedTest#frameworkStartIntentEstablishesForegroundTunnelAndResumesAfterStop",
+    "org.adaway.vpn.VpnLifecycleInstrumentedTest#offlineRequestedServiceUpdatesItsForegroundNotification",
+    "org.adaway.vpn.VpnLifecycleInstrumentedTest#startStopResumeEstablishesTunnelStatusTunAndHeartbeatWhenVpnConsentExists",
+    "org.adaway.vpn.VpnLifecycleInstrumentedTest#visibleLeakCardTracksEstablishedAndLostTunnelWithoutReopeningHome",
+    "org.adaway.vpn.worker.VpnExcludedAppsBulkUiInstrumentedTest#deselectAllIncludesVisibleAppsAndPreservesHiddenEntriesOnReopen",
+    "org.adaway.vpn.worker.VpnExcludedAppsBulkUiInstrumentedTest#selectAllExcludesVisibleAppsAndPreservesHiddenEntriesOnReopen",
+    "org.adaway.vpn.worker.VpnExcludedAppsLiveRoutingInstrumentedTest#bothProbeUidsBypassAfterSelectAndResolveRedirectAfterDeselect",
+}
 COMPAT_CLASSES = (
     "org.adaway.broadcast.CommandReceiverSecurityInstrumentedTest",
     "org.adaway.helper.NotificationHelperChannelInstrumentedTest",
@@ -102,6 +131,10 @@ def verify(directory):
     compat, compat_skips = report(lane("compat"))
     require_exact("Compatibility classes", set(COMPAT_CLASSES), {test[0] for test in compat})
     require_exact("Android 14", {test for test in expected if test[0] in COMPAT_CLASSES}, compat)
+    for platform, skipped in (("Android 17", skips), ("Android 14", compat_skips)):
+        unexpected = {f"{name}#{method}" for name, method in skipped} - ALLOWED_SKIPS
+        if unexpected:
+            raise ValueError(f"{platform}: unexpected skips: {sorted(unexpected)}")
     if len(skips) > MAX_SKIPS or len(compat_skips) > MAX_COMPAT_SKIPS:
         raise ValueError(f"Unexpected skip count: Android 17 {len(skips)}, Android 14 {len(compat_skips)}")
     print(f"Android 17: {len(seen)} unique tests, {len(skips)} skipped, no failures. "
