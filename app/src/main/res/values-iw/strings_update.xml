@@ -20,10 +20,10 @@
     <string name="update_downloaded_label">ההורדה הסתיימה. טרם התקבל אישור שהעדכון הותקן.</string>
     <string name="update_verifying_label">אימות קובץ העדכון…</string>
     <string name="update_permission_required_label">נדרשת הרשאת התקנה. העדכון לא הותקן.</string>
-    <string name="update_installer_opened_label">תוכנית ההתקנה נפתחה. טרם התקבל אישור שהעדכון הותקן. אם ההתקנה בוטלה או נכשלה, אפשר לנסות שוב.</string>
-    <string name="update_download_failed_label">הורדת העדכון נכשלה. יש לנסות שוב.</string>
-    <string name="update_verification_failed_label">אימות קובץ העדכון נכשל ולכן הקובץ לא נפתח. יש לנסות שוב.</string>
-    <string name="update_install_failed_label">לא ניתן להתחיל בהתקנה. יש לנסות לעדכן שוב.</string>
+    <string name="update_installer_opened_label">תוכנית ההתקנה נפתחה. טרם התקבל אישור שהעדכון הותקן. אם מופיעה אזהרת אבטחה, יש לעצור.</string>
+    <string name="update_download_failed_label">הורדת העדכון נכשלה. אם הופיעה אזהרת אבטחה, אין לנסות שוב.</string>
+    <string name="update_verification_failed_label">אימות העדכון נכשל והקובץ לא נפתח. אין להתקין את הקובץ הזה.</string>
+    <string name="update_install_failed_label">לא ניתן להתחיל בהתקנה. אם הופיעה אזהרת אבטחה, אין לנסות שוב.</string>
     <string name="update_metadata_expired_label">תוקף האישור לעדכון פג. יש לבדוק שוב אם יש עדכונים.</string>
     <string name="update_last_changelog_title">שינויים אחרונים</string>
 

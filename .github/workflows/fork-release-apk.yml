@@ -269,8 +269,11 @@ jobs:
 
           (cd "$(dirname "$APK")" && sha256sum "$(basename "$APK")") |
             tee "${{ steps.apk.outputs.sha256_path }}"
-          echo "cert_sha256=$ACTUAL_CERT_SHA256" >> "$GITHUB_OUTPUT"
-          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          {
+            echo "apk_sha256=$(cut -d ' ' -f1 "${{ steps.apk.outputs.sha256_path }}")"
+            echo "cert_sha256=$ACTUAL_CERT_SHA256"
+            echo "version_code=$VERSION_CODE"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Generate signed update manifest
         id: update_manifest
@@ -388,18 +391,45 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --verify-attestations
 
+      - name: Stage verified stable files
+        if: steps.release_tag.outputs.channel == 'stable'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir stable-candidate
+          cp "${{ steps.apk.outputs.path }}" "${{ steps.apk.outputs.sha256_path }}" \
+            "${{ steps.update_manifest.outputs.path }}" "${{ steps.update_manifest.outputs.sha256_path }}" \
+            "${{ steps.sbom.outputs.path }}" "${{ steps.sbom.outputs.sha256_path }}" stable-candidate/
+
+      - name: Retain stable candidate for prepublication checks
+        if: steps.release_tag.outputs.channel == 'stable'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: stable-release-candidate
+          path: stable-candidate/
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Create GitHub Release + upload APK
+        if: steps.release_tag.outputs.channel == 'beta' && steps.release_tag.outputs.prerelease == 'true'
         uses: softprops/action-gh-release@b4309332981a82ec1c5618f44dd2e27cc8bfbfda
         with:
           generate_release_notes: false
           body: |
-            ${{ steps.release_tag.outputs.prerelease == 'true' && '**Android beta.** Physical-device verification is deferred. This is not a stable release.' || '**AdAway for Android**' }}
+            **Android beta.** Physical-device verification is deferred. This is not a stable release.
+
+            **Stop if a security warning appears.** Do not disable protections,
+            retry a blocked installation or add an exception. A matching hash
+            identifies the file; it does not establish safety.
+
+            Package: `org.adaway`
+            APK SHA-256: `${{ steps.apk_identity.outputs.apk_sha256 }}`
+            Signing certificate SHA-256: `${{ steps.apk_identity.outputs.cert_sha256 }}`
 
             See [changes, testing and limitations](${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/CHANGELOG.md) for this version.
             Publication checks verify the APK signer, signed update metadata,
             checksums, SBOM and build provenance. These checks do not guarantee
-            device compatibility. Do not disable security protections if a
-            download or installation is blocked.
+            device compatibility.
 
             License boundary: this app release remains GPLv3+. A permissive
             relicensing track is documented separately and is not part of this

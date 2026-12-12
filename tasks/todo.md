@@ -15,6 +15,33 @@
 
 Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
 
+### VPN Apply and release gates: 13.5.16b, 2026-12-13
+
+- [x] [KT-QA-009](https://github.com/stevesolun/AdAway/issues/37):
+  switching a personal rule off and on with three current sources on
+  Android 17 stalled cold DNS replies on public 15b. The index regression
+  failed before the fix. Keep healthy runtime indexes during VPN Apply,
+  repair missing ones before use and leave root export unchanged.
+- [x] Upgrade public 15b in place to signed local 16b (130516, SHA-256
+  `249dbede6433aa549c66b7eb7db3bd346e29cb5f08f03632d0602d57567f1fba`).
+  Personal rule retained. Home reported the interrupted VPN; resume worked.
+  15b: 31/36 replies over 1 s, max 3273 ms. Candidate: 72/72 correct,
+  0 over 1 s, max 171 ms. [Scenario and limits](audit-2026-11-25/deep-signoff/galaxy-install-review.md#vpn-apply-13516b).
+- [x] Android 17, ARM64, 16 KiB pages: 50 focused instrumented tests passed.
+  Separate opt-in VPN test: 5,000,000 rules activated in 177996 ms; 100
+  cold lookups passed in 99 ms. No root export. This is a debug stress test,
+  not five million rules on a physical phone.
+- [x] KT-REL-003/004/005: named physical smoke arguments, 45-item UX packet
+  verification and stable staging instead of automatic public promotion.
+  24 host policy checks passed. JVM: 918 passed, two doc failures corrected,
+  three network cases enabled; targeted rerun passed all 11 (923 distinct
+  passes across the runs). Lint: zero errors, 90 warnings. Signed local
+  release identity, checksums, metadata and strict license boundary passed.
+- [ ] Require protected review, signed-tag publication and a separate check
+  of the hosted bytes before reporting beta results. A local candidate is
+  not a public release. S25-AV-001, physical smoke and stable approval
+  remain independent gates.
+
 ### Replacing large rule sets: 13.5.15b, 2026-12-12
 
 - [x] KT-IMP-007: on signed Android 16 candidate `f2cb9c288336`, add
@@ -98,8 +125,11 @@ Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
   plus three separately enabled live Git checks. Strict build, signed
   manifest, checksum, license and APK verification passed locally. Lint:
   zero errors, 90 warnings. No change to Android permission requests.
-- [ ] Verify the new signed beta independently after protected review and
-  publication. Do not substitute 14b security results for the new artifact.
+- [x] [Independent 15b six-asset verification](https://github.com/stevesolun/AdAway/actions/runs/49028527954)
+  passed after [publication](https://github.com/stevesolun/AdAway/actions/runs/49027800258).
+  Public APK SHA-256 `18bfc31cc33afcd0da930dfa062b6dd3c7c33ab6900eb862974d620e686ea836`.
+  [Parallel Android CI](https://github.com/stevesolun/AdAway/actions/runs/49034602351)
+  passed on the following merge, including all four Android 17 shards.
 
 ### Kotlin migration: Android application, 2026-12-12
 

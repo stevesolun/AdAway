@@ -799,7 +799,8 @@ interface HostEntryDao {
         if (db != null) {
             tuneRuntimeRebuildStorage(db)
         }
-        if (db != null) {
+        // Changing the schema closes idle VPN readers, stalling DNS while they reopen.
+        if (exportForRoot && db != null) {
             db.execSQL("DROP INDEX IF EXISTS `" + ROOT_EXPORT_INDEX_NAME + "`")
             db.execSQL("DROP INDEX IF EXISTS `" + RUNTIME_SUFFIX_INDEX_NAME + "`")
         }
@@ -811,7 +812,7 @@ interface HostEntryDao {
         val blockedMs = SystemClock.elapsedRealtime()
         Timber.i("HostEntryDao.sync phase=import-blocked ms=%d",
                 blockedMs - clearMs)
-        if (db != null) {
+        if (db != null && (exportForRoot || !runtimeIndexExists(db, RUNTIME_SUFFIX_INDEX_NAME))) {
             db.execSQL(RUNTIME_SUFFIX_INDEX_SQL)
         }
         val suffixIndexCreateMs = SystemClock.elapsedRealtime()
@@ -832,7 +833,7 @@ interface HostEntryDao {
         val redirectedMs = SystemClock.elapsedRealtime()
         Timber.i("HostEntryDao.sync phase=import-redirected ms=%d",
                 redirectedMs - allowMs)
-        if (db != null) {
+        if (db != null && (exportForRoot || !runtimeIndexExists(db, ROOT_EXPORT_INDEX_NAME))) {
             db.execSQL(ROOT_EXPORT_INDEX_SQL)
         }
         val indexCreateMs = SystemClock.elapsedRealtime()
@@ -865,6 +866,13 @@ interface HostEntryDao {
                 statsMs - rootExportMs,
                 statsMs - startedMs,
                 hasWildcardExactAllowRules)
+    }
+
+    private fun runtimeIndexExists(db: SupportSQLiteDatabase, name: String): Boolean {
+        return db.query(
+            "SELECT 1 FROM sqlite_master WHERE type = 'index' AND tbl_name = 'host_entries' AND name = ?",
+            arrayOf(name)
+        ).use { it.moveToFirst() }
     }
 
     private fun importBlockedRules(activeGeneration: Int) {

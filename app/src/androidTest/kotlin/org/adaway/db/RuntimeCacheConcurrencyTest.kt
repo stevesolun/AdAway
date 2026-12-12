@@ -140,7 +140,9 @@ class RuntimeCacheConcurrencyTest : DbTest() {
         val model = SourceModel(context, db) { true }
         val unexpected = mutableListOf<String>()
         pauseBefore = { sql ->
-            if (sql.contains("root_host_entries_stage") ||
+            if (sql.startsWith("DROP INDEX", ignoreCase = true) ||
+                sql.startsWith("CREATE INDEX", ignoreCase = true) ||
+                sql.contains("root_host_entries_stage") ||
                 sql.contains("root_export_skip_stage_ids") ||
                 sql.contains("INSERT INTO root_host_entries ") ||
                 sql.contains("INSERT OR REPLACE INTO root_host_entries ")
@@ -167,6 +169,28 @@ class RuntimeCacheConcurrencyTest : DbTest() {
         SourceModel(context, db) { false }.syncHostEntries()
         assertTrue(hostEntryDao.hasMaterializedRootExportRows())
         assertEquals(listOf("kept.invalid"), hostEntryDao.getAllForRootHostsFile().map { it.host })
+    }
+
+    @Test
+    fun vpnRepairsMissingRuntimeIndexesBeforeApplyingAllowRules() {
+        insertBlockedHost("kept.invalid", EXTERNAL_SOURCE_ID, 1)
+        insertBlockedHost("child.allowed.invalid", EXTERNAL_SOURCE_ID, 1)
+        insertAllowedHost("*.allowed.invalid", USER_SOURCE_ID)
+        hostsSourceDao.updateSizeForGeneration(EXTERNAL_SOURCE_ID, 1)
+        val sql = db.openHelper.writableDatabase
+        val indexes = listOf(HostEntryDao.RUNTIME_SUFFIX_INDEX_NAME, HostEntryDao.ROOT_EXPORT_INDEX_NAME)
+        for (name in indexes) sql.execSQL("DROP INDEX `$name`")
+
+        SourceModel(context, db) { true }.syncHostEntries()
+
+        assertEquals(listOf("kept.invalid"), hostEntryDao.getAll().map { it.host })
+        assertEquals(1, hostEntryDao.getBlockedEntryCountNow())
+        for (name in indexes) {
+            sql.query("SELECT host FROM host_entries INDEXED BY `$name`").use {
+                assertTrue(name, it.moveToFirst())
+                assertEquals("kept.invalid", it.getString(0))
+            }
+        }
     }
 
     @Test

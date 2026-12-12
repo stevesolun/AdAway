@@ -1000,8 +1000,7 @@ public class SecurityHardeningTest {
                         smokeWorkflow.contains("Expected release APK signing certificate"));
         assertTrue("Physical release smoke workflow must accept an optional device serial.",
                 smokeWorkflow.contains("device_serial:") &&
-                        smokeWorkflow.contains("-DeviceSerial") &&
-                        smokeWorkflow.contains("$env:DEVICE_SERIAL"));
+                        smokeWorkflow.contains("$smokeArgs.DeviceSerial = $env:DEVICE_SERIAL"));
         assertTrue("Physical release smoke workflow must be limited to a self-hosted " +
                         "physical Android device runner.",
                 smokeWorkflow.contains("runs-on: [self-hosted, android-device]"));
@@ -1013,17 +1012,18 @@ public class SecurityHardeningTest {
                 smokeWorkflow.contains("gh release download \"$TAG\"") &&
                         smokeWorkflow.contains("AdAway_${VERSION}.apk"));
         assertTrue("Physical release smoke workflow must run the full smoke script.",
-                smokeWorkflow.contains("./scripts/run-release-smoke.ps1") &&
-                        smokeWorkflow.contains("-ExpectedCertSha256") &&
-                        smokeWorkflow.contains("-ReleaseTag") &&
-                        smokeWorkflow.contains("-ReportPath"));
+                smokeWorkflow.contains("./scripts/run-release-smoke.ps1 @smokeArgs") &&
+                        smokeWorkflow.contains("ApkPath = $env:APK_PATH") &&
+                        smokeWorkflow.contains("ExpectedCertSha256 = $env:EXPECTED_CERT_SHA256") &&
+                        smokeWorkflow.contains("ReleaseTag = $env:TAG") &&
+                        smokeWorkflow.contains("ReportPath = \"release-smoke/release-smoke-report.md\""));
         assertTrue("Physical release smoke workflow must upload the smoke report artifact.",
                 smokeWorkflow.contains("Upload release smoke report") &&
                         smokeWorkflow.contains("physical-release-smoke-report") &&
                         smokeWorkflow.contains("release-smoke/release-smoke-report.md") &&
                         smokeWorkflow.contains("actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"));
         assertFalse("Physical release smoke workflow must not skip device I/O.",
-                smokeWorkflow.contains("-VerifyOnly"));
+                smokeWorkflow.contains("VerifyOnly"));
         assertTrue("Release docs must document the physical release smoke workflow.",
                 releasing.contains("physical-release-smoke.yml") &&
                         releasing.contains("self-hosted") &&
@@ -1033,6 +1033,68 @@ public class SecurityHardeningTest {
                         readme.contains("physical-release-smoke-report"));
         assertTrue("README must mention the physical release smoke workflow.",
                 readme.contains("physical-release-smoke.yml"));
+    }
+
+    @Test
+    public void atk34_physicalSmokeWorkflowBindsNamedParameters() throws Exception {
+        String powershell = findPowerShell();
+        assumeTrue("PowerShell is required to exercise release smoke binding.", powershell != null);
+        Path repo = repoDir();
+        String workflow = readUtf8(repo.resolve(".github/workflows/physical-release-smoke.yml"));
+        Matcher step = Pattern.compile("(?ms)^      - name: Run physical-device release smoke\\n" +
+                ".*?^        run: \\|\\n(.*?)^      - name:").matcher(workflow);
+        assertTrue("Missing physical smoke step", step.find());
+        String target = "./scripts/run-release-smoke.ps1";
+        assertTrue(step.group(1).contains(target));
+
+        // Keep the real parameter declaration and workflow call, never the device script body.
+        String probe = """
+                $ErrorActionPreference = 'Stop'
+                $source = Get-Content -Raw -LiteralPath './scripts/run-release-smoke.ps1'
+                $end = [scriptblock]::Create($source).Ast.ParamBlock.Extent.EndOffset
+                $bindOnly = [scriptblock]::Create($source.Substring(0, $end) + "`n" + '$PSBoundParameters')
+                $env:UPDATE_MANIFEST_PUBLIC_KEY_BASE64 = 'dummy-key'
+                $env:APK_PATH = 'dummy folder/release.apk'
+                $env:EXPECTED_CERT_SHA256 = 'a' * 64
+                $env:TAG = 'v1.2.3b'
+                $cases = 0
+                foreach ($serial in @('', 'dummy-serial')) {
+                    foreach ($commit in @('', ('b' * 40))) {
+                        foreach ($ref in @('', 'refs/heads/master')) {
+                            $env:DEVICE_SERIAL = $serial
+                            $env:METADATA_SOURCE_COMMIT = $commit
+                            $env:METADATA_SOURCE_REF = $ref
+                            $bound = & {
+                                %s
+                            }
+                            $expected = @{
+                                ApkPath = $env:APK_PATH
+                                ExpectedCertSha256 = $env:EXPECTED_CERT_SHA256
+                                ReleaseTag = $env:TAG
+                                ReportPath = 'release-smoke/release-smoke-report.md'
+                            }
+                            if ($serial) { $expected.DeviceSerial = $serial }
+                            if ($commit -or $ref) {
+                                $expected.MetadataSourceCommit = $commit
+                                $expected.MetadataSourceRef = $ref
+                            }
+                            if ($bound.Count -ne $expected.Count) { throw 'Unexpected smoke arguments' }
+                            foreach ($key in $expected.Keys) {
+                                if (!$bound.ContainsKey($key) -or $bound[$key] -cne $expected[$key]) {
+                                    throw "Incorrect binding for $key"
+                                }
+                            }
+                            $cases++
+                        }
+                    }
+                }
+                Write-Output $cases
+                """.formatted(step.group(1).replace(target, "& $bindOnly"));
+        String encoded = Base64.getEncoder().encodeToString(probe.getBytes(StandardCharsets.UTF_16LE));
+        ProcessResult result = runProcess(repo, powershell, "-NoProfile", "-NonInteractive",
+                "-EncodedCommand", encoded);
+        assertEquals(result.stdout + result.stderr, 0, result.exitCode);
+        assertEquals("Expected every serial and refresh-pin combination", "8", result.stdout.trim());
     }
 
     @Test

@@ -462,70 +462,83 @@ function Test-LicenseBoundaryReleaseArtifact(
 
 function Test-UxSignOffEvidence(
     [System.Collections.Generic.List[string]] $issues,
-    [string] $uxSignOffText
-) {
-    if ([string]::IsNullOrWhiteSpace($uxSignOffText)) {
-        return $false
-    }
-
-    $passed = $true
-    $reviewer = Get-ReportField $issues "UX sign-off" $uxSignOffText "Reviewer"
-    if ([string]::IsNullOrWhiteSpace($reviewer) -or $reviewer -eq "not-provided") {
-        $issues.Add("UX sign-off report must include a reviewer identity.")
-        $passed = $false
-    }
-
-    $reviewPacket = Get-ReportField $issues "UX sign-off" $uxSignOffText "Review packet"
-    if ([string]::IsNullOrWhiteSpace($reviewPacket) -or $reviewPacket -eq "not-provided") {
-        $issues.Add("UX sign-off report must include the reviewed packet name.")
-        $passed = $false
-    }
-
-    $reviewPacketSha256 = Normalize-Sha256 (Get-ReportField $issues "UX sign-off" `
-            $uxSignOffText "Review packet SHA-256")
-    if ($reviewPacketSha256 -notmatch "^[0-9a-f]{64}$") {
-        $issues.Add("UX sign-off report must include a SHA-256-shaped review packet hash.")
-        $passed = $false
-    }
-
-    $checkedItems = Get-ReportField $issues "UX sign-off" $uxSignOffText "Checked items"
-    $checkedCount = 0
-    if (-not [int]::TryParse($checkedItems, [ref] $checkedCount) -or $checkedCount -le 0) {
-        $issues.Add("UX sign-off report must include a positive checked item count.")
-        $passed = $false
-    }
-
-    return $passed
-}
-
-function Test-UxReviewPacketEvidence(
-    [System.Collections.Generic.List[string]] $issues,
-    [string] $uxSignOffText
+    [string] $uxSignOffText,
+    [string] $releaseArtifactText
 ) {
     if ([string]::IsNullOrWhiteSpace($UxReviewPacket)) {
-        return $true
-    }
-    if ([string]::IsNullOrWhiteSpace($uxSignOffText)) {
+        $issues.Add("UX review packet is required for final readiness (-UxReviewPacket).")
         return $false
     }
-
     $resolvedPacket = Resolve-RepoPath $UxReviewPacket
     if (-not (Test-Path -LiteralPath $resolvedPacket -PathType Leaf)) {
         $issues.Add("UX review packet is missing: $UxReviewPacket")
         return $false
     }
 
+    $before = $issues.Count
+    $reviewer = Get-ReportField $issues "UX sign-off" $uxSignOffText "Reviewer"
+    if ([string]::IsNullOrWhiteSpace($reviewer) -or $reviewer -eq "not-provided") {
+        $issues.Add("UX sign-off report must include a reviewer identity.")
+    }
+
+    $artifactCommit = Get-ReportField $issues "Release artifact verification" `
+            $releaseArtifactText "Artifact source commit"
+    $signOffCommit = Get-ReportField $issues "UX sign-off" $uxSignOffText "Source commit"
+    $packetCommit = Get-ReportField $issues "UX sign-off" $uxSignOffText "Review packet source commit"
+    if ($artifactCommit -notmatch '^[0-9a-fA-F]{40}$' -or
+            $packetCommit -ne $artifactCommit -or $packetCommit -ne $signOffCommit) {
+        $issues.Add("Review packet source commit must match the UX sign-off and artifact source commits.")
+    }
+
+    $reviewPacket = Get-ReportField $issues "UX sign-off" $uxSignOffText "Review packet"
+    if ($reviewPacket -eq "not-provided" -or
+            $reviewPacket -cne [System.IO.Path]::GetFileName($resolvedPacket)) {
+        $issues.Add("UX sign-off Review packet does not match the supplied packet filename.")
+    }
+
     $reportedPacketSha256 = Normalize-Sha256 (Get-ReportField $issues "UX sign-off" `
             $uxSignOffText "Review packet SHA-256")
-    $actualPacketSha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath `
-            $resolvedPacket).Hash.ToLowerInvariant()
-    if ($reportedPacketSha256 -ne $actualPacketSha256) {
+    $actualPacketSha256 = Get-ReportSha256 $resolvedPacket
+    if ($actualPacketSha256 -notmatch '^[0-9a-f]{64}$' -or
+            $reportedPacketSha256 -ne $actualPacketSha256) {
         $issues.Add("UX review packet SHA-256 '$actualPacketSha256' does not match " +
                 "UX sign-off Review packet SHA-256 '$reportedPacketSha256'.")
+    }
+    if ($issues.Count -ne $before) {
         return $false
     }
 
-    return $true
+    # Recheck against the artifact revision, not the checkout running readiness.
+    $savedSha = $env:GITHUB_SHA
+    $verificationReport = [System.IO.Path]::GetTempFileName()
+    try {
+        $env:GITHUB_SHA = $artifactCommit
+        & (Join-Path $PSScriptRoot "verify-ux-signoff.ps1") -ReviewPacket $resolvedPacket `
+                -Reviewer $reviewer -ReportPath $verificationReport 6>$null
+        if (-not $?) {
+            $issues.Add("UX review packet failed verify-ux-signoff.ps1 validation.")
+            return $false
+        }
+        $verified = Read-RequiredReport $issues "Rechecked UX sign-off" $verificationReport
+        $verifiedHash = Get-ReportField $issues "Rechecked UX sign-off" $verified "Review packet SHA-256"
+        if ($verifiedHash -cne $actualPacketSha256) {
+            $issues.Add("UX review packet SHA-256 changed during verification.")
+        }
+        foreach ($field in @("Status", "Checked items", "Unchecked items", "Issues")) {
+            $reported = Get-ReportField $issues "UX sign-off" $uxSignOffText $field
+            $actual = Get-ReportField $issues "Rechecked UX sign-off" $verified $field
+            if ($reported -cne $actual) {
+                $issues.Add("UX sign-off $field does not match the result from verify-ux-signoff.ps1.")
+            }
+        }
+    } catch {
+        $issues.Add("UX review packet verification failed: $($_.Exception.Message)")
+    } finally {
+        $env:GITHUB_SHA = $savedSha
+        Remove-Item -LiteralPath $verificationReport -Force
+    }
+
+    return $issues.Count -eq $before
 }
 
 function Write-ReadinessReport(
@@ -642,16 +655,16 @@ $uxSignOffPassed = Test-ReportMarkers $issues "UX sign-off" $uxSignOffText @(
         "# UX Sign-Off Report",
         "- Status: passed",
         "- Source commit:",
+        "- Review packet source commit:",
         "- Reviewer:",
         "- Review packet:",
         "- Review packet SHA-256:",
-        "- Checked items:",
+        "- Checked items: 45",
         "- Unchecked items: 0",
         "- Issues: 0"
     )
-$uxSignOffPassed = $uxSignOffPassed -and (Test-UxSignOffEvidence $issues $uxSignOffText)
 $uxSignOffPassed = $uxSignOffPassed -and `
-        (Test-UxReviewPacketEvidence $issues $uxSignOffText)
+        (Test-UxSignOffEvidence $issues $uxSignOffText $releaseArtifactText)
 $licenseBoundaryPassed = Test-ReportMarkers $issues "License boundary" $licenseBoundaryText @(
         "# License Boundary Report",
         "- Status: passed",
