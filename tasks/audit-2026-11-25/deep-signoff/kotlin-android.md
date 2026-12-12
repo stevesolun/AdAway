@@ -224,6 +224,13 @@ with each other and the full suite and must not be added to its total.
   unfiltered Android 14 and 15 runs are reported separately in the pull
   request together with the protected CI results.
 
+- KT-QA-006: [Android 14 CI](https://github.com/stevesolun/AdAway/actions/runs/48994955066/job/150702278053)
+  failed before the archive mirror test injected its tap. Android 16 at
+  1080x1920 and 420 dpi reproduced the same visibility assertion. Reusing
+  the existing header collapse and row positioning, then waiting for the
+  entire switch, passed on that viewport with the real input and subscription
+  checks intact. This follow-up changes instrumentation, not the app.
+
 ## Signed interaction checks
 
 These December 12 checks supplement the older control inventory. They do

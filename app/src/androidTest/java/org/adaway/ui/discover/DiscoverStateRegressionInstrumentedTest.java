@@ -510,12 +510,16 @@ public class DiscoverStateRegressionInstrumentedTest {
         assertTrue(cache.edit().putString("listUrl_103", archive).commit());
         try (ActivityScenario<HomeActivity> scenario = launchDirectory()) {
             waitForCount(scenario, 4);
-            scrollToRow(scenario, 2);
+            positionRowForTouch(scenario, 2);
             Rect target = new Rect();
-            scenario.onActivity(activity -> {
-                MaterialSwitch toggle = row(activity, 2).findViewById(R.id.filterlistsItemSwitch);
-                assertTrue(toggle.isShown() && toggle.isEnabled() && !toggle.isChecked());
-                assertTrue(visibleScreenRect(toggle, target));
+            waitForUi(scenario, "visible enabled switch for list 103", activity -> {
+                RecyclerView list = activity.findViewById(R.id.filterlistsRecyclerView);
+                RecyclerView.ViewHolder holder = list.findViewHolderForAdapterPosition(2);
+                if (holder == null || list.isLayoutRequested() || list.isAnimating()) return false;
+                MaterialSwitch toggle = holder.itemView.findViewById(R.id.filterlistsItemSwitch);
+                return toggle.isShown() && toggle.isEnabled() && !toggle.isChecked()
+                        && visibleScreenRect(toggle, target)
+                        && target.height() == toggle.getHeight() && target.width() == toggle.getWidth();
             });
             tapCenter(target);
             waitFor("switch subscription stored", () -> !sourceDao.getAll().isEmpty());
@@ -756,13 +760,18 @@ public class DiscoverStateRegressionInstrumentedTest {
         }
     }
 
-    private void captureSelection(ActivityScenario<HomeActivity> scenario, int position, String name) {
-        if (InstrumentationRegistry.getArguments().getString("evidenceDir") == null) return;
+    private static void positionRowForTouch(ActivityScenario<HomeActivity> scenario, int position) {
+        // A bound holder can still be outside the viewport below the expanded Discover header.
         scenario.onActivity(a -> {
             ((AppBarLayout) a.findViewById(R.id.filterlistsAppBar)).setExpanded(false, false);
             RecyclerView list = a.findViewById(R.id.filterlistsRecyclerView);
             ((LinearLayoutManager) list.getLayoutManager()).scrollToPositionWithOffset(position, 0);
         });
+    }
+
+    private void captureSelection(ActivityScenario<HomeActivity> scenario, int position, String name) {
+        if (InstrumentationRegistry.getArguments().getString("evidenceDir") == null) return;
+        positionRowForTouch(scenario, position);
         waitForUi(scenario, "visible selection for evidence", a -> {
             RecyclerView list = a.findViewById(R.id.filterlistsRecyclerView);
             RecyclerView.ViewHolder holder = list.findViewHolderForAdapterPosition(position);
@@ -774,12 +783,7 @@ public class DiscoverStateRegressionInstrumentedTest {
     }
 
     private static void tapDisabledPrivacyCheckbox(ActivityScenario<HomeActivity> scenario) {
-        // A bound holder can be underneath the expanded Discover header at phone density.
-        scenario.onActivity(a -> {
-            ((AppBarLayout) a.findViewById(R.id.filterlistsAppBar)).setExpanded(false, false);
-            RecyclerView list = a.findViewById(R.id.filterlistsRecyclerView);
-            ((LinearLayoutManager) list.getLayoutManager()).scrollToPositionWithOffset(3, 0);
-        });
+        positionRowForTouch(scenario, 3);
         Rect target = new Rect();
         waitForUi(scenario, "visible disabled Privacy checkbox", a -> {
             RecyclerView list = a.findViewById(R.id.filterlistsRecyclerView);
