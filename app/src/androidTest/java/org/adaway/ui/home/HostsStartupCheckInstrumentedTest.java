@@ -29,7 +29,7 @@ import org.adaway.model.adblocking.AdBlockMethod;
 import org.adaway.model.adblocking.AdBlockModel;
 import org.adaway.model.source.SourceModel;
 import org.adaway.model.source.SourceOperationCoordinator;
-import org.adaway.testing.InstrumentedTestState;
+import org.adaway.testing.SourceDatabaseRule;
 import org.adaway.testing.UiEvidence;
 import org.adaway.testing.VisibleTextAction;
 import org.adaway.ui.hosts.HostsSourcesViewModel;
@@ -37,6 +37,7 @@ import org.adaway.ui.prefs.PrefsActivity;
 import org.adaway.ui.prefs.PrefsUpdateFragment;
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -64,6 +65,7 @@ import okhttp3.ResponseBody;
 
 @RunWith(AndroidJUnit4.class)
 public class HostsStartupCheckInstrumentedTest {
+    @Rule public final SourceDatabaseRule database = new SourceDatabaseRule();
     private static final String URL = "https://startup-fixture.invalid/hosts";
     private static final ZonedDateTime OLD = ZonedDateTime.parse("2020-01-01T00:00:00Z");
     private final AtomicInteger heads = new AtomicInteger();
@@ -74,23 +76,18 @@ public class HostsStartupCheckInstrumentedTest {
     private final List<HostsSource> inserted = new ArrayList<>();
     private AdAwayApplication app;
     private HostsSourceDao dao;
-    private List<HostsSource> previouslyEnabled;
-    private Object oldHead, oldBody, oldBlock;
     private Field processGate;
     private Object previousAttempt;
     private CountingProtection protection;
 
     @Before public void setUp() throws Exception {
         app = ApplicationProvider.getApplicationContext();
-        InstrumentedTestState.resetForPassiveRootUi(app, "startup fixture");
         PreferenceHelper.setAbBlockMethod(app, AdBlockMethod.VPN);
         processGate = HomeActivity.class.getDeclaredField("hostsStartupCheck");
         processGate.setAccessible(true);
         previousAttempt = processGate.get(null);
         processGate.set(null, null);
         dao = AppDatabase.getInstance(app).hostsSourceDao();
-        previouslyEnabled = dao.getEnabled();
-        for (HostsSource s : previouslyEnabled) dao.setSourceEnabled(s.getId(), false);
         seed(URL);
         OkHttpClient local = new OkHttpClient.Builder().addInterceptor(chain -> {
             String modified = "Thu, 02 Jan 2020 00:00:00 GMT";
@@ -116,24 +113,21 @@ public class HostsStartupCheckInstrumentedTest {
                     .body(ResponseBody.create(null, chain.request().method().equals("GET")
                             ? "0.0.0.0 banner-fixture.example\n" : "")).build();
         }).build();
-        oldHead = swap(SourceModel.class, app.getSourceModel(), "cachedHeadClient", local);
-        oldBody = swap(SourceModel.class, app.getSourceModel(), "cachedHttpClient", local);
+        swap(SourceModel.class, app.getSourceModel(), "cachedHeadClient", local);
+        swap(SourceModel.class, app.getSourceModel(), "cachedHttpClient", local);
         protection = new CountingProtection(app);
-        oldBlock = swap(AdAwayApplication.class, app, "adBlockModel", protection);
+        swap(AdAwayApplication.class, app, "adBlockModel", protection);
     }
 
     @After public void tearDown() throws Exception {
         release.countDown();
-        awaitIdle();
-        InstrumentationRegistry.getInstrumentation()
-                .runOnMainSync(app.getSourceModel()::dismissMetadataCheck);
-        swap(SourceModel.class, app.getSourceModel(), "cachedHeadClient", oldHead);
-        swap(SourceModel.class, app.getSourceModel(), "cachedHttpClient", oldBody);
-        swap(AdAwayApplication.class, app, "adBlockModel", oldBlock);
-        for (HostsSource s : inserted) dao.delete(s);
-        for (HostsSource s : previouslyEnabled) dao.setSourceEnabled(s.getId(), true);
-        processGate.set(null, previousAttempt);
-        InstrumentedTestState.resetForPassiveRootUi(app, "startup fixture cleanup");
+        try {
+            awaitIdle();
+            InstrumentationRegistry.getInstrumentation()
+                    .runOnMainSync(app.getSourceModel()::dismissMetadataCheck);
+        } finally {
+            processGate.set(null, previousAttempt);
+        }
     }
 
     @Test public void enabledLauncherChecksMetadataOnceAndRecreationDoesNotDownloadOrApply() {

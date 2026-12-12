@@ -11,6 +11,7 @@ import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityNodeInfo;
 
@@ -36,6 +37,7 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 public class PrefsRootWebServerUnavailableInstrumentedTest {
     private static final int TIMEOUT_MS = 10_000;
+    private static final String PROBE_KEY = "prefs-root-view-probe";
 
     private Context context;
     private Instrumentation instrumentation;
@@ -82,6 +84,39 @@ public class PrefsRootWebServerUnavailableInstrumentedTest {
                     0, monitor.getHits());
         } finally {
             this.instrumentation.removeMonitor(monitor);
+        }
+    }
+
+    @Test
+    public void rootListenerFollowsTheViewAcrossDetachAndReattach() {
+        try (ActivityScenario<PrefsActivity> scenario = ActivityScenario.launch(PrefsActivity.class)) {
+            scenario.onActivity(activity -> {
+                ListenerProbe fragment = new ListenerProbe();
+                activity.getSupportFragmentManager().beginTransaction()
+                        .replace(android.R.id.content, fragment).commitNow();
+                SharedPreferences prefs = fragment.getPreferenceManager().getSharedPreferences();
+                assertNotNull(prefs);
+                prefs.edit().putInt(PROBE_KEY, 1).apply();
+                assertEquals(1, fragment.callbacks);
+
+                activity.getSupportFragmentManager().beginTransaction().detach(fragment).commitNow();
+                prefs.edit().putInt(PROBE_KEY, 2).apply();
+                assertEquals(1, fragment.callbacks);
+
+                activity.getSupportFragmentManager().beginTransaction().attach(fragment).commitNow();
+                prefs.edit().putInt(PROBE_KEY, 3).apply();
+                assertEquals(2, fragment.callbacks);
+            });
+        }
+    }
+
+    public static class ListenerProbe extends PrefsRootFragment {
+        int callbacks;
+
+        @Override
+        public void onSharedPreferenceChanged(SharedPreferences prefs, String key) {
+            if (PROBE_KEY.equals(key)) callbacks++;
+            super.onSharedPreferenceChanged(prefs, key);
         }
     }
 

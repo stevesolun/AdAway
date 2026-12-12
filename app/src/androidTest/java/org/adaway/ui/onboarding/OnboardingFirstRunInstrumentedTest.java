@@ -37,12 +37,16 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry;
 import androidx.test.runner.lifecycle.Stage;
 
+import org.adaway.AdAwayApplication;
 import org.adaway.R;
 import org.adaway.db.AppDatabase;
 import org.adaway.db.entity.HostListItem;
 import org.adaway.db.entity.HostsSource;
 import org.adaway.helper.PreferenceHelper;
+import org.adaway.model.adblocking.AdBlockMethod;
+import org.adaway.model.adblocking.UndefinedBlockModel;
 import org.adaway.model.source.FilterListCatalog;
+import org.adaway.model.source.SourceModel;
 import org.adaway.model.source.WaTgSafetyAllowlist;
 import org.adaway.testing.InstrumentedTestState;
 import org.adaway.ui.home.HomeActivity;
@@ -53,9 +57,10 @@ import org.junit.runner.RunWith;
 
 import java.lang.reflect.Field;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 @RunWith(AndroidJUnit4.class)
 public class OnboardingFirstRunInstrumentedTest {
@@ -105,6 +110,32 @@ public class OnboardingFirstRunInstrumentedTest {
     }
 
     @Test(timeout = 60_000)
+    public void switchingAnActiveMethodRequiresPausingBeforeVpnConsent() throws Exception {
+        PreferenceHelper.setAbBlockMethod(this.context, ROOT);
+        Field model = AdAwayApplication.class.getDeclaredField("adBlockModel");
+        model.setAccessible(true);
+        Object original = model.get(this.context);
+        Intent chooser = new Intent(this.context, OnboardingActivity.class)
+                .putExtra(OnboardingActivity.EXTRA_SKIP_AUTO_DETECT, true);
+        model.set(this.context, new UndefinedBlockModel(this.context) {
+            @Override public AdBlockMethod getMethod() { return ROOT; }
+            @Override public androidx.lifecycle.LiveData<Boolean> isApplied() {
+                return new androidx.lifecycle.MutableLiveData<>(true);
+            }
+        });
+        try (ActivityScenario<OnboardingActivity> scenario = ActivityScenario.launch(chooser)) {
+            scenario.onActivity(activity -> {
+                activity.findViewById(R.id.onboarding_vpn_card).performClick();
+                activity.findViewById(R.id.onboarding_start_button).performClick();
+            });
+            assertAccessibilityText(this.context.getString(R.string.onboarding_pause_before_switch));
+            assertEquals(ROOT, PreferenceHelper.getAdBlockMethod(this.context));
+        } finally {
+            model.set(this.context, original);
+        }
+    }
+
+    @Test(timeout = 60_000)
     public void cancellingSystemVpnConsentDoesNotDiagnoseAlwaysOn() throws Exception {
         Intent consent = VpnService.prepare(this.context);
         org.junit.Assume.assumeNotNull(consent);
@@ -112,7 +143,14 @@ public class OnboardingFirstRunInstrumentedTest {
         Intent chooser = new Intent(this.context, OnboardingActivity.class)
                 .putExtra(OnboardingActivity.EXTRA_SKIP_AUTO_DETECT, true);
         try (ActivityScenario<OnboardingActivity> scenario = ActivityScenario.launch(chooser)) {
-            scenario.onActivity(activity -> activity.findViewById(R.id.onboarding_vpn_card).performClick());
+            scenario.onActivity(activity -> {
+                activity.findViewById(R.id.onboarding_vpn_card).performClick();
+                assertTrue(activity.findViewById(R.id.onboarding_start_button).isEnabled());
+                assertEquals(UNDEFINED, PreferenceHelper.getAdBlockMethod(activity));
+            });
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            assertEquals(androidx.lifecycle.Lifecycle.State.RESUMED, scenario.getState());
+            scenario.onActivity(activity -> activity.findViewById(R.id.onboarding_start_button).performClick());
             UiAutomation ui = InstrumentationRegistry.getInstrumentation().getUiAutomation();
             String systemPackage = consent.getComponent().getPackageName();
             long deadline = SystemClock.uptimeMillis() + TIMEOUT_MS;
@@ -147,7 +185,7 @@ public class OnboardingFirstRunInstrumentedTest {
         config.setLocale(Locale.forLanguageTag("he-IL"));
         Context localized = this.context.createConfigurationContext(config);
         for (int id : new int[]{R.string.app_logo, R.string.app_description, R.string.onboarding_title,
-                R.string.onboarding_vpn_title, R.string.onboarding_vpn_desc,
+                R.string.onboarding_vpn_title, R.string.onboarding_vpn_desc, R.string.onboarding_vpn_notice,
                 R.string.onboarding_root_title, R.string.onboarding_root_desc,
                 R.string.onboarding_start_button, R.string.onboarding_method_selected,
                 R.string.onboarding_method_not_selected, R.string.onboarding_vpn_denied_title,
@@ -243,50 +281,52 @@ public class OnboardingFirstRunInstrumentedTest {
             throws Exception {
         assertTrue("Test DB should start with no external sources.",
                 this.database.hostsSourceDao().getAll().isEmpty());
-        PreferenceHelper.setAbBlockMethod(this.context, ROOT);
-
-        Intent intent = new Intent(this.context, HomeActivity.class)
-                .putExtra(HomeActivity.EXTRA_ONBOARDING_COMPLETE, true);
-        ActivityScenario.launch(intent);
-
-        waitForDefaultSources();
-        assertSafetyAllowlistPresent();
+        PreferenceHelper.setAbBlockMethod(this.context, AdBlockMethod.VPN);
+        AdAwayApplication app = (AdAwayApplication) this.context;
+        Field sourceModel = AdAwayApplication.class.getDeclaredField("sourceModel");
+        Field adBlockModel = AdAwayApplication.class.getDeclaredField("adBlockModel");
+        sourceModel.setAccessible(true);
+        adBlockModel.setAccessible(true);
+        SourceModel previousSources = app.getSourceModel();
+        Object previousProtection = adBlockModel.get(app);
+        CountDownLatch downloadRequested = new CountDownLatch(1);
+        try {
+            // The application's cached models predate the test database swap.
+            sourceModel.set(app, new SourceModel(app) {
+                @Override public boolean checkAndRetrieveHostsSources() {
+                    downloadRequested.countDown();
+                    return false; // Stop at the handoff, without network or apply.
+                }
+            });
+            adBlockModel.set(app, new UndefinedBlockModel(app) {
+                @Override public AdBlockMethod getMethod() { return AdBlockMethod.VPN; }
+            });
+            Intent intent = new Intent(app, HomeActivity.class)
+                    .putExtra(HomeActivity.EXTRA_ONBOARDING_COMPLETE, true);
+            try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(intent)) {
+                assertTrue("Home did not request a download after preparing initial sources.",
+                        downloadRequested.await(TIMEOUT_MS, TimeUnit.MILLISECONDS));
+                assertDefaultSourcesPresent();
+                assertSafetyAllowlistPresent();
+            }
+        } finally {
+            sourceModel.set(app, previousSources);
+            adBlockModel.set(app, previousProtection);
+        }
     }
 
-    private void waitForDefaultSources() {
+    private void assertDefaultSourcesPresent() {
         Set<String> expectedUrls = new HashSet<>();
         for (FilterListCatalog.CatalogEntry entry : FilterListCatalog.getDefaults()) {
             expectedUrls.add(entry.url);
         }
-        long deadline = SystemClock.uptimeMillis() + TIMEOUT_MS;
-        while (SystemClock.uptimeMillis() < deadline) {
-            if (containsAllDefaults(expectedUrls)) {
-                return;
-            }
-            SystemClock.sleep(100L);
-        }
-
-        List<HostsSource> sources = this.database.hostsSourceDao().getAll();
-        Set<String> actualUrls = new HashSet<>();
-        for (HostsSource source : sources) {
-            actualUrls.add(source.getUrl());
-        }
-        expectedUrls.removeAll(actualUrls);
-        throw new AssertionError("Default sources were not inserted. Missing URLs: "
-                + expectedUrls + ", sourceCount=" + sources.size());
-    }
-
-    private boolean containsAllDefaults(@NonNull Set<String> expectedUrls) {
-        List<HostsSource> sources = this.database.hostsSourceDao().getAll();
-        Set<String> actualUrls = new HashSet<>();
-        for (HostsSource source : sources) {
-            actualUrls.add(source.getUrl());
-            if (expectedUrls.contains(source.getUrl())) {
+        for (HostsSource source : this.database.hostsSourceDao().getAll()) {
+            if (expectedUrls.remove(source.getUrl())) {
                 assertTrue("Default source should be enabled: " + source.getLabel(),
                         source.isEnabled());
             }
         }
-        return actualUrls.containsAll(expectedUrls);
+        assertTrue("Missing default sources: " + expectedUrls, expectedUrls.isEmpty());
     }
 
     private void assertSafetyAllowlistPresent() {

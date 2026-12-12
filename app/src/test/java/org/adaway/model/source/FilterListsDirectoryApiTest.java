@@ -264,6 +264,8 @@ public class FilterListsDirectoryApiTest {
                                 "http://example.com/hosts.txt"),
                         new FilterListsDirectoryApi.ViewUrl(0, 9,
                                 "https://github.com/example/repo/blob/main/hosts.txt"),
+                        new FilterListsDirectoryApi.ViewUrl(0, 9,
+                                "https://example.com/hosts.zip?download=1"),
                         new FilterListsDirectoryApi.ViewUrl(0, 8,
                                 "https://raw.githubusercontent.com/example/repo/main/hosts.txt")
                 ));

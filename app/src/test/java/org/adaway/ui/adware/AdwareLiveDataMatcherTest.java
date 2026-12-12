@@ -19,12 +19,15 @@ public class AdwareLiveDataMatcherTest {
     public void matcherScansEveryInstalledComponentType() throws Exception {
         String source = readAdwareLiveData();
 
-        assertTrue("Adware matcher must scan installed activities.",
-                source.contains("checkComponent(packageName, \"activity\", info.activities)"));
-        assertTrue("Adware matcher must scan installed receivers.",
-                source.contains("checkComponent(packageName, \"receiver\", info.receivers)"));
-        assertTrue("Adware matcher must scan installed services.",
-                source.contains("checkComponent(packageName, \"service\", info.services)"));
+        assertTrue("Package queries must request activities, receivers and services.",
+                source.contains("val flags = PackageManager.GET_ACTIVITIES or "
+                        + "PackageManager.GET_RECEIVERS or PackageManager.GET_SERVICES")
+                        && source.contains("inspect: (String, Int) -> PackageInfo = pm::getPackageInfo")
+                        && source.contains("val info = inspect(app.packageName, flags)")
+                        && source.contains("if (!isAdware(info)) continue"));
+        assertTrue("A matching activity, receiver or service must suffice independently.",
+                source.contains("checkComponent(info.activities) || checkComponent(info.receivers) "
+                        + "|| checkComponent(info.services)"));
     }
 
     @Test
@@ -93,7 +96,7 @@ public class AdwareLiveDataMatcherTest {
     }
 
     private static String readAdwareLiveData() throws Exception {
-        return readRepoFile("app/src/main/java/org/adaway/ui/adware/AdwareLiveData.java");
+        return readRepoFile("app/src/main/kotlin/org/adaway/ui/adware/AdwareLiveData.kt");
     }
 
     private static String readRepoFile(String relativePath) throws Exception {

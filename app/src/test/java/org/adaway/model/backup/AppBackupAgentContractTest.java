@@ -23,6 +23,8 @@ import javax.xml.xpath.XPathConstants;
 import javax.xml.xpath.XPathFactory;
 
 public class AppBackupAgentContractTest {
+    private static final String AGENT_SOURCE =
+            "app/src/main/kotlin/org/adaway/model/backup/AppBackupAgent.kt";
     private static final String ROOT_EXCLUSION = "<exclude domain=\"root\" path=\".\"/>";
     private static final String ROOT_INCLUSION = "<include domain=\"root\" path=\".\"/>";
 
@@ -137,20 +139,25 @@ public class AppBackupAgentContractTest {
 
     @Test
     public void backupAgentRegistersPreferencesAndRulesHelpers() throws Exception {
-        String source = readRepoFile(
-                "app/src/main/java/org/adaway/model/backup/AppBackupAgent.java");
+        String source = readRepoFile(AGENT_SOURCE);
 
+        assertTrue("Existing transport keys must stay readable.",
+                source.contains("const val PREFS_BACKUP_KEY = \"prefs\"") &&
+                        source.contains("const val FILTER_SETTINGS_BACKUP_KEY = \"filter-settings\"") &&
+                        source.contains("const val RULES_BACKUP_KEY = \"rules\""));
         assertTrue("BackupAgent must register the app SharedPreferences helper.",
                 source.contains("addHelper(PREFS_BACKUP_KEY, " +
-                        "new SharedPreferencesBackupHelper(this, PREFS_NAME))"));
+                        "SharedPreferencesBackupHelper(this, PREFS_NAME))"));
+        assertTrue("BackupAgent must also back up saved filter sets and source schedules.",
+                source.replaceAll("\\s+", "").contains("addHelper(FILTER_SETTINGS_BACKUP_KEY," +
+                        "SharedPreferencesBackupHelper(this,PREFS_FILTER_SETS,PREFS_SOURCE_SCHEDULES)"));
         assertTrue("BackupAgent must register the user-rules file helper.",
-                source.contains("addHelper(RULES_BACKUP_KEY, new SourceBackupHelper(this))") &&
-                        source.contains("private static class SourceBackupHelper " +
-                                "extends FileBackupHelper"));
+                source.contains("addHelper(RULES_BACKUP_KEY, SourceBackupHelper(this))") &&
+                        source.contains("private class SourceBackupHelper(") &&
+                        source.contains("FileBackupHelper(context, RULES_FILE_NAME)"));
         assertTrue("Rules helper must use a stable private JSON filename.",
-                source.contains("private static final String RULES_FILE_NAME = " +
-                        "\"rules-backup.json\"") &&
-                        source.contains("new File(this.context.getFilesDir(), RULES_FILE_NAME)"));
+                source.contains("const val RULES_FILE_NAME = \"rules-backup.json\"") &&
+                        source.contains("Uri.fromFile(File(context.filesDir, RULES_FILE_NAME))"));
         assertFalse("Key-value backup must not register the local pending-Apply preferences.",
                 source.contains("PREFS_PENDING_SOURCE_APPLY")
                         || source.contains("\"" + Constants.PREFS_PENDING_SOURCE_APPLY + "\""));
@@ -158,20 +165,23 @@ public class AppBackupAgentContractTest {
 
     @Test
     public void rulesBackupOrdersExportAndRestoreSideEffects() throws Exception {
-        String source = readRepoFile(
-                "app/src/main/java/org/adaway/model/backup/AppBackupAgent.java");
+        String source = readRepoFile(AGENT_SOURCE);
 
-        int exportIndex = source.indexOf("BackupExporter.exportBackup(this.context, " +
-                "getRulesFileUri())");
+        int exportIndex = source.indexOf("BackupExporter.exportBackup(context, getRulesFileUri())");
         int performBackupIndex = source.indexOf("super.performBackup(oldState, data, newState)");
         int restoreFileIndex = source.indexOf("super.restoreEntity(data)");
-        int importIndex = source.indexOf("BackupImporter.importBackup(this.context, " +
-                "getRulesFileUri())");
+        int importIndex = source.indexOf("BackupImporter.importBackup(context, getRulesFileUri())");
+        int finishedIndex = source.indexOf("super.onRestoreFinished()");
+        int syncIndex = source.indexOf("FilterSetUpdateService.syncPreferences(this)");
 
+        assertTrue("The first backup may have no previous state.",
+                source.contains("oldState: ParcelFileDescriptor?"));
         assertTrue("Rules export must refresh the JSON file before FileBackupHelper backs it up.",
                 exportIndex >= 0 && performBackupIndex > exportIndex);
         assertTrue("Rules restore must let FileBackupHelper materialize the file before import.",
                 restoreFileIndex >= 0 && importIndex > restoreFileIndex);
+        assertTrue("Restored filter schedules must be reconciled after restore finishes.",
+                finishedIndex >= 0 && syncIndex > finishedIndex);
     }
 
     private static void assertBackupRootExcluded(String dataExtractionRules,

@@ -45,23 +45,25 @@ public class ListsUiStateTest {
     @Test
     public void listStateLayoutDefinesLoadingAndRetryBoundaries() throws Exception {
         String fragment = readRepoFile(
-                "app/src/main/java/org/adaway/ui/lists/type/AbstractListFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/lists/type/AbstractListFragment.kt")
+                .replaceAll("\\s+", " ");
         String layout = readRepoFile("app/src/main/res/layout/hosts_lists_fragment.xml");
         String strings = readRepoFile("app/src/main/res/values/strings_lists.xml");
 
         assertTrue("Lists loading state must show a dedicated progress indicator.",
                 layout.contains("android:id=\"@+id/hostsListsStateProgress\"") &&
                         layout.contains("android:indeterminate=\"true\"") &&
-                        fragment.contains("stateProgress.setVisibility(" +
-                                "state == ListsUiState.LOADING ? View.VISIBLE : View.GONE)"));
+                        fragment.contains("views.hostsListsStateProgress.visibility = " +
+                                "if (state == ListsUiState.LOADING) View.VISIBLE else View.GONE"));
         assertTrue("Lists loading state must have user-visible copy.",
                 strings.contains("<string name=\"lists_state_loading_title\">") &&
                         strings.contains("<string name=\"lists_state_loading_message\">") &&
                         fragment.contains("R.string.lists_state_loading_title") &&
                         fragment.contains("R.string.lists_state_loading_message"));
         assertTrue("Retry must remain limited to failed loads.",
-                fragment.contains("retryButton.setVisibility(" +
-                        "state == ListsUiState.LOAD_FAILED ? View.VISIBLE : View.GONE)"));
+                fragment.contains("views.hostsListsStateRetryButton.visibility = " +
+                        "if (state == ListsUiState.LOAD_FAILED) View.VISIBLE else View.GONE") &&
+                        fragment.contains("views.hostsListsStateRetryButton.setOnClickListener { adapter.retry() }"));
     }
 
     private static String readRepoFile(String relativePath) throws Exception {

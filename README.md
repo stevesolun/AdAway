@@ -40,19 +40,19 @@ validation limits.
 
 | Mode | How it works | Root needed? |
 |------|-------------|:------------:|
-| **Root** | Writes to `/etc/hosts` — blocks at kernel level | ✅ Yes |
+| **Root** | Uses a system hosts file for local name resolution | ✅ Yes |
 | **VPN** | Runs a local DNS proxy via Android VPN API | ❌ No |
 
-Both modes block at the DNS level — no content injection, no HTTPS inspection.
+Both modes filter domain names. Neither injects page content or inspects HTTPS.
 
 ### Filter Management
 
 - **12 filter categories** — ADS, YOUTUBE, PRIVACY, MALWARE, CRYPTO, SOCIAL, DEVICE, SERVICE, ANNOYANCES, REGIONAL, USER, CUSTOM
 - **Quick-start presets** — Safe / Balanced / Aggressive chip taps on Discover
-- **FilterLists.com browser** — 5000+ community lists, search by name, tag, or language
+- **FilterLists.com browser** — community lists, search by name, tag, or language
 - **Categorized source view** — sources grouped and color-coded by category
 - **Custom lists** — compatible DNS-oriented lists with explicit hosts, domains, allowlist, or redirect rules
-- **One-tap subscribe / unsubscribe** from FilterLists.com directory
+- **Individual and bulk subscriptions** from the FilterLists.com directory
 - **Filter Sets** — save named presets and review their changes before applying
 - **Scheduled updates** — daily or weekly automatic list refresh
 
@@ -61,12 +61,15 @@ Both modes block at the DNS level — no content injection, no HTTPS inspection.
 - Concurrent downloads with bounded parser workers and one database import writer
 - Conditional GET skips re-downloading unchanged lists (ETag / Last-Modified)
 - Batched database writes and staging for large lists
-- Source-specific rules are retained so Domain Checker can identify matching lists
+- Domain Checker identifies matching rules and lists. This preview does not
+  test a live connection. With VPN protection on, new DNS queries reaching
+  AdAway use the updated rules. Apps may reuse previous DNS answers or open
+  connections until they expire.
 - OkHttp connection pool tuning — larger pool, more parallel connections
 
 ### Safety
 
-- WaTg Safety Allowlist — wildcards for `*.whatsapp.com`, `*.whatsapp.net`, `*.fbcdn.net`, `*.facebook.com`, `*.telegram.org`, `*.telegram.me`, `*.t.me` prevent blocking WhatsApp and Telegram
+- WaTg Safety Allowlist — wildcards for `*.whatsapp.com`, `*.whatsapp.net`, `*.fbcdn.net`, `*.facebook.com`, `*.telegram.org`, `*.telegram.me`, `*.t.me` reduce the chance of disrupting messaging services
 - SOCIAL / DEVICE categories flagged as "may break services" — shown with warnings in UI
 - Download errors persisted per-source — visible in the source card without re-downloading
 
@@ -74,10 +77,11 @@ Both modes block at the DNS level — no content injection, no HTTPS inspection.
 
 ## Screenshots
 
-| **Home** | **Discover** | **More** |
-|:---:|:---:|:---:|
-| <img src="docs/screenshots/home_final.png" height="480"> | <img src="docs/screenshots/sources_final.png" height="480"> | <img src="docs/screenshots/catalog_final.png" height="480"> |
-| Status, stats, one-tap toggle | Browse & subscribe FilterLists.com | Tools, settings, about |
+Local VPN mode on Android 15, version 13.5.14b.
+
+| Home | Discover | Sources | More |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/home_final.png" width="210" alt="Active VPN protection, rule totals and DNS requests blocked"> | <img src="docs/screenshots/catalog_final.png" width="210" alt="Two DNS-compatible lists checked for a batch subscription"> | <img src="docs/screenshots/sources_final.png" width="210" alt="Three enabled sources with individual switches and host counts"> | <img src="docs/screenshots/more_final.png" width="210" alt="Domain Checker, DNS Log, personal rules, settings and backup"> |
 
 ---
 
@@ -90,7 +94,15 @@ Both modes block at the DNS level — no content injection, no HTTPS inspection.
 2. Download its `AdAway_<version>.apk` asset and read its upgrade notes.
 3. **Already using this fork?** Install the APK over your existing app if the signing key matches. Do not uninstall a working copy just to update it.
 4. **Switching from upstream or a differently signed build?** Android cannot install this APK over it. Before uninstalling, export the rules and sources you want to keep to a file outside the app. Uninstalling removes app data. The JSON backup does not include preferences.
-5. Open the APK on your device and allow "Install unknown apps" for the installer if prompted. For a new installation, choose VPN and approve Android's consent prompt. Use **More → Backup & Restore** to restore a compatible backup, then update the sources.
+5. Only proceed if you trust the source and your device permits the installation. For a new installation, choose **Local VPN** and tap **Start protection**. Use **More → Backup & Restore** to restore a compatible backup, then update the sources.
+
+**If an antivirus or download warning appears, stop.** Do not turn off security
+features or make an exception for the app. Check the version and the SHA-256
+of the file against the release. A matching checksum identifies the file; it
+does not establish that the file is safe. A blocked link and a detection on an
+APK are different issues. Include the release URL, warning source and detection
+name, when available, in a [report](https://github.com/stevesolun/AdAway/issues).
+Do not share your DNS history, backup or device identifiers.
 
 ### Requirements
 
@@ -109,6 +121,11 @@ verification, and installer progress separately; opening the installer does not
 confirm installation. Use **Retry update** after a failed or canceled download or
 installation attempt, or **Check again** when a check fails or update authorization
 has expired.
+
+Update checks default to stable releases. Until this fork publishes a signed
+stable manifest, a stable-only check can report **Unable to check for updates**.
+The **Include beta releases** preference under **More > Preferences > Automatic
+updates** is optional. It does not authorize unsigned updates or downgrades.
 
 ---
 
@@ -129,22 +146,26 @@ critical path is the Android app database, parser, root hosts writer, and VPN DN
 
 ### App Source Layout
 
+The Android application and release stubs are written in Kotlin. Room uses KSP
+for code generation. Tests include both Kotlin and Java, and JDK 21 is required
+for the build. Native sources and third-party dependencies are separate.
+
 ```
-app/src/main/java/org/adaway/
+app/src/main/kotlin/org/adaway/
 ├── broadcast/
-│   ├── BootReceiver.java          # Restart protection on reboot
-│   ├── UpdateReceiver.java        # Trigger source updates externally
-│   └── Command.java               # Broadcast command enum
+│   ├── BootReceiver.kt            # Restart protection on reboot
+│   ├── UpdateReceiver.kt          # Trigger source updates externally
+│   └── Command.kt                 # Broadcast command enum
 ├── db/
 │   ├── dao/                       # HostsSourceDao, HostListItemDao, HostEntryDao
 │   ├── entity/                    # Persisted source and rule entities
-│   └── AppDatabase.java           # Room database and registered migrations
+│   └── AppDatabase.kt             # Room database and registered migrations
 ├── model/
 │   ├── source/
-│   │   ├── SourceModel.java           # Download → Parse → Insert pipeline
-│   │   ├── SourceLoader.java          # Parser (hosts/domains/adblock formats)
-│   │   ├── FilterListCatalog.java     # Curated lists and preset membership
-│   │   └── FilterListCategory.java    # Category enum (ADS/PRIVACY/MALWARE/…)
+│   │   ├── SourceModel.kt             # Download → Parse → Insert pipeline
+│   │   ├── SourceLoader.kt            # Parser (hosts/domains/adblock formats)
+│   │   ├── FilterListCatalog.kt       # Curated lists and preset membership
+│   │   └── FilterListCategory.kt      # Category enum (ADS/PRIVACY/MALWARE/…)
 │   ├── adblocking/                # Root/VPN switching logic
 │   ├── backup/                    # Backup/restore (JSON format)
 │   ├── git/                       # GitHub/GitLab/Gist source types
@@ -161,7 +182,7 @@ app/src/main/java/org/adaway/
 │   ├── log/                       # Real-time DNS query log
 │   └── domainchecker/             # Manual domain lookup tool
 ├── util/
-│   └── AppExecutors.java          # diskIO / networkIO / mainThread pools
+│   └── AppExecutors.kt            # diskIO / networkIO / mainThread pools
 └── vpn/                           # Local VPN + DNS proxy (non-root mode)
     ├── dns/                       # DnsPacketProxy, DnsQuery, DnsQueryQueue
     └── worker/                    # VpnWorker, watchdog, throttler
@@ -170,21 +191,25 @@ app/src/main/java/org/adaway/
 ### Threading Model
 
 ```
-diskIO()     → Single-threaded executor — Room DB reads/writes
-networkIO()  → Fixed-size pool — OkHttp HTTP calls (NEVER mix with diskIO)
+diskIO()     → Serial disk and database work
+networkIO()  → General HTTP jobs
+checkIO()    → Source freshness checks
+downloadIO() → Filter downloads
+parseCompute() → Filter parsing
 mainThread() → Android main looper — UI updates only
 WorkManager  → Long-running background jobs (subscribe-all, scheduled updates)
 ```
 
-**Rule**: Network on `networkIO()`. DB on `diskIO()`. UI on `mainThread()`. Never cross streams.
+Keep expensive work off the main thread. Use the dedicated source pipeline pools for
+parallel fetch and parse work, with one database writer.
 
 ### Database Schema
 
-[`AppDatabase`](app/src/main/java/org/adaway/db/AppDatabase.java) declares the
+[`AppDatabase`](app/src/main/kotlin/org/adaway/db/AppDatabase.kt) declares the
 current Room version, entities, and registered migration chain. The generated
 [Room schema exports](app/schemas/org.adaway.db.AppDatabase) own the table and
 column definitions. Source-update generation and conditional HTTP handling live
-in [`SourceModel`](app/src/main/java/org/adaway/model/source/SourceModel.java).
+in [`SourceModel`](app/src/main/kotlin/org/adaway/model/source/SourceModel.kt).
 
 ## Filter Categories
 
@@ -212,7 +237,7 @@ supported DNS rules and the limits of browser filter lists.
 **Safe**, **Balanced**, and **Aggressive** add or re-enable curated lists without
 clearing your other subscriptions. They select individual lists, not entire
 categories. Default feeds and exact preset membership are defined in
-[`FilterListCatalog`](app/src/main/java/org/adaway/model/source/FilterListCatalog.java).
+[`FilterListCatalog`](app/src/main/kotlin/org/adaway/model/source/FilterListCatalog.kt).
 
 ---
 
@@ -222,10 +247,10 @@ categories. Default feeds and exact preset membership are defined in
 
 | Tool | Required Version |
 |------|-----------------|
-| Android Studio | Hedgehog (2023.1) or later |
+| Android Studio | Optional; command-line builds use the Gradle wrapper |
 | Android SDK | API 36 |
 | Android Build Tools | 36.0.0 |
-| Android NDK | **27.2.12479018** (exact - C native code) |
+| Android NDK | **27.2.12479018** (project pin) |
 | JDK | 21 |
 | Git | Any recent version |
 
@@ -243,6 +268,9 @@ cd AdAway
 
 # Run unit tests
 ./gradlew testDebugUnitTest
+
+# Optional public GitHub, Gist and GitLab metadata checks (requires network)
+ADAWAY_LIVE_GIT_TESTS=true ./gradlew :app:testDebugUnitTest --rerun --tests org.adaway.model.git.GitHostsSourceTest
 
 # Install directly to connected device or emulator
 ./gradlew installDebug
@@ -269,7 +297,7 @@ The runner covers English at baseline and 1.3/1.6 font scales, plus Hebrew RTL a
 It checks the rendered locale, layout direction and font scale on each screen in VPN mode.
 It pulls screenshots for the key app shells and writes
 `app/build/reports/ux-matrix/ux-matrix-review.md`, a checklist packet for manual
-review of clipping, overlap, touch targets, RTL anchoring, FAB clearance, and the
+review of clipping, overlap, touch targets, RTL anchoring, action clearance, and the
 AdAway bird brand signal. The packet includes `Source commit`, binding the
 screenshots and checklist to the source revision that generated them.
 
@@ -422,7 +450,9 @@ for the inputs and final release-readiness aggregation.
 
 1. Open the app — the onboarding screen appears.
 2. Auto-detection checks root availability. If root is unavailable, VPN mode is pre-selected; rooted devices can choose Root mode or VPN mode.
-3. Tap **Start protecting** and approve Android's VPN consent dialog if requested.
+3. Tap **Start protection**. Android may ask for permission to create a VPN.
+   AdAway filters DNS on your device. This can replace another active VPN;
+   it does not hide your IP address. Cancel if you need to keep your existing VPN.
 4. On Home, enabled filters that have never downloaded start downloading automatically,
    including the seeded defaults. Existing custom lists and disabled selections are preserved.
 5. Wait for the download and apply to finish before relying on filter protection.
@@ -431,6 +461,12 @@ for the inputs and final release-readiness aggregation.
 In VPN mode, Home distinguishes **Protection active** from an enabled VPN that is
 waiting for a network, disconnected, or has no blocking rules loaded. Check the
 **Leak resistance** details for DNS paths or excluded apps that may bypass filtering.
+The session counter counts blocked DNS requests, not the number of ads or
+unique domains. It works with DNS history off and resets when protection stops.
+Use **Check a domain** to look up a rule.
+
+After an app update, reopen Home. If Android stopped the VPN, use the
+**Ad blocking** switch to resume and check for **Protection active**.
 
 ### Add a Filter List from FilterLists.com
 
@@ -442,7 +478,8 @@ waiting for a network, disconnected, or has no blocking rules loaded. Check the
    See [Source Update Feedback](#source-update-feedback).
 
 For a batch, check the rows you want, then use **Subscribe selected** or
-**Unsubscribe selected**. **Show subscribed** narrows the view to existing
+**Unsubscribe selected**. The selection count clears the checkmarks when tapped.
+**Show subscribed** narrows the view to existing
 subscriptions. Bulk subscribe processes DNS-safe formats by default. Use
 an individual switch to opt into domain extraction from a mixed-format list.
 Selecting a row is not itself a subscription. A browser-only list may have
@@ -466,7 +503,7 @@ not how many sources are currently subscribed.
 ### Add a Custom Filter List
 
 1. Open the **Sources** tab.
-2. Tap **+**, then **Add custom source**.
+2. Tap **+** in the toolbar, then **Add custom source**.
 3. Enter the public HTTPS URL of a DNS-compatible filter; the name is optional.
 4. Save with the toolbar checkmark. The enabled source downloads automatically.
    See [Source Update Feedback](#source-update-feedback).
@@ -475,7 +512,9 @@ The region or publisher does not matter; see the
 [filter rule capability matrix](docs/filter-rule-capabilities.md) for supported syntax
 and DNS limitations. To use a local list, choose **File** in the editor and select
 it with Android's picker. AdAway keeps lasting read access only when you save;
-discarding the draft leaves existing file permissions unchanged.
+discarding the draft leaves existing file permissions unchanged. Saving an enabled
+file source queues a local import, even offline. To restore access, pick the
+document again and save; this does not refresh unrelated URL subscriptions.
 Remote refreshes require a direct public HTTPS route. AdAway does not fetch
 private network addresses or silently bypass a required system proxy.
 
@@ -514,7 +553,9 @@ Selection or URL changes made during or after a download stay pending if they we
 not included in the completed import. Download metadata alone does not bring the
 prompt back, and updating one source does not acknowledge pending changes to other
 sources. If a Sources update/apply fails, its failure message keeps an **Apply**
-action that retries the same operation.
+action that retries the same operation. If Android needs VPN approval instead,
+use **Home** and turn on protection there. That action does not repeat a
+completed download.
 When another update already owns the operation, Sources reports that it is busy
 instead of reporting a download failure.
 
@@ -534,7 +575,7 @@ user rules are excluded from both freshness totals.
 ### Block / Allow a Specific Domain
 
 1. Go to **More → Custom Rules**.
-2. Select **Blocked** or **Allowed**, tap **+**, and enter the domain.
+2. Select **Blocked** or **Allowed**, tap **+** in the toolbar, and enter the domain.
 3. Tap **Add**, then **Apply** in the configuration prompt to activate the rule.
 
 ### Use a Domain List File
@@ -564,9 +605,12 @@ that type; inherited rules from a source or a broader rule are read-only here.
 
 Updates run in the background when due and Android permits the work, subject to
 network and storage constraints and the **Sync on unmetered network only**
-preference. The selected time is not an exact alarm.
+preference. Changing the network limit updates both the periodic source check
+and scheduled lists without enabling a disabled schedule. The selected time
+is not an exact alarm.
 
-Renaming a saved set keeps its schedule history. If you replace a URL schedule
+Renaming a saved set keeps its schedule history. Deleting it and creating a
+different set with the same name does not restore that history. If you replace a URL schedule
 while its download is running, that download does not count as the first run
 of the replacement schedule.
 
@@ -576,10 +620,15 @@ of the replacement schedule.
 
 1. **More → Domain Checker**.
 2. Type any domain (or URL — port is stripped automatically).
-3. Tap **Check** to see **Blocked**, **Redirected**, **Allowed**, or **Unknown** for
+3. Tap **Check** to see **Blocked**, **Redirected**, **Allowed**, **Redirect rejected** or **Unknown** for
    the active blocking mode. Blocked and redirected results list matching sources;
    allowed results show the matching allow rules and their sources. **Unknown**
    means no active rule determines the result.
+
+Redirects take priority over allow rules. Domain Checker shows the destination
+and identifies matching rules that lost priority. If the VPN rejects an old
+nonpublic destination, it returns a DNS failure instead of forwarding the
+request. Edit the redirect to use a public IP, remove it, or disable its source.
 
 **Remove Allow Rule** is offered only for your exact allow rule on the checked
 domain. It preserves downloaded rules and broader wildcard or suffix allows, so
@@ -641,6 +690,8 @@ Responses are cached with a 24-hour TTL. No API key required.
 | `RECEIVE_BOOT_COMPLETED` | Restart VPN / hosts protection on device reboot |
 | `FOREGROUND_SERVICE` | Background subscribe-all worker notification |
 | `POST_NOTIFICATIONS` | Update completion notifications (Android 13+) |
+| `REQUEST_INSTALL_PACKAGES` | Direct APK builds only: request Android's installer for a verified update. Not required for DNS filtering. |
+| `REQUEST_DELETE_PACKAGES` | Adware scanner: open Android's uninstall confirmation for an app you select. |
 | Launcher package visibility query | Adware scanner — list launchable installed apps |
 | `BIND_VPN_SERVICE` | Local VPN mode (non-root) |
 
@@ -659,7 +710,7 @@ Root mode additionally requires `su` access to write `/etc/hosts`.
 | Filter list not updating | Follow [Source Update Feedback](#source-update-feedback) to inspect and retry the failed source |
 | App crashes on subscribe | Reopen the app and retry; report repeated failures through [this fork's issues](https://github.com/stevesolun/AdAway/issues) |
 | Can't install over official AdAway | Different signing key. Follow the [backup and installation steps](#download-apk-quickest) before removing anything. |
-| "Install unknown apps" blocked | Android Settings → Apps → Special app access → Install unknown apps |
+| Download or installation blocked | Stop and check the warning source. See [installation safety](#download-apk-quickest). |
 | Domain Checker result is unexpected | See [Check If a Domain Is Blocked](#check-if-a-domain-is-blocked) for result meanings and allow-rule controls |
 | Some text stays in English | Turning off **Force English** follows your system language; strings without a translation still use English. |
 
@@ -671,17 +722,17 @@ Root mode additionally requires `su` access to write `/etc/hosts`.
 - PRs welcome — keep commits atomic, present tense, explain *why* not *what*
 
 See [CONTRIBUTING.md](CONTRIBUTING.md#style-guidelines) for code style and
-[`app/build.gradle`](app/build.gradle) for Java compatibility settings.
+[`app/build.gradle`](app/build.gradle) for the Kotlin build and JVM compatibility settings.
 
 **Threading rules (mandatory):**
 - DB operations: `AppExecutors.getInstance().diskIO()`
-- HTTP calls: `AppExecutors.getInstance().networkIO()`
+- HTTP calls: `AppExecutors.getInstance().networkIO()` or the dedicated source pools
 - UI: `AppExecutors.getInstance().mainThread()`
 - Never call `AppExecutors.getInstance()` in a `static final` field initializer
 
 **DB migrations:** Preserve existing user data when changing the
 [database schema](#database-schema). Add the migration in
-[`Migrations`](app/src/main/java/org/adaway/db/Migrations.java), register it in
+[`Migrations`](app/src/main/kotlin/org/adaway/db/Migrations.kt), register it in
 `AppDatabase`, and cover it with
 [`MigrationTest`](app/src/androidTest/java/org/adaway/db/MigrationTest.java).
 

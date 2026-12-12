@@ -2,6 +2,7 @@ package org.adaway.ui.adware;
 
 import androidx.arch.core.executor.ArchTaskExecutor;
 import androidx.arch.core.executor.TaskExecutor;
+import androidx.lifecycle.LiveData;
 
 import org.junit.After;
 import org.junit.Before;
@@ -36,16 +37,17 @@ public class AdwareRefreshTest {
 
     @Test
     public void refreshDefersScanningAndPublicationToTheirExecutors() {
+        LiveData<List<AdwareInstall>> snapshots = this.data;
         assertTrue(this.scans.tasks.isEmpty());
         this.data.next = installs("first");
         this.data.refresh();
         assertEquals(0, this.data.scanCount);
-        assertNull(this.data.getValue());
+        assertNull(snapshots.getValue());
         this.scans.run(0);
         assertEquals(1, this.data.scanCount);
-        assertNull(this.data.getValue());
+        assertNull(snapshots.getValue());
         this.main.run(0);
-        assertEquals(installs("first"), this.data.getValue());
+        assertEquals(installs("first"), snapshots.getValue());
     }
 
     @Test
@@ -114,6 +116,23 @@ public class AdwareRefreshTest {
         assertEquals(installs("new.install"), this.data.getValue());
     }
 
+    @Test
+    public void failedScanRetainsSnapshotAndSuccessfulRetryClearsFailure() {
+        publish(installs("installed"));
+        this.data.failScan = true;
+        this.data.refresh();
+        this.scans.run(0);
+        assertFalse(this.data.getScanFailed().getValue());
+        this.main.run(0);
+        assertTrue(this.data.getScanFailed().getValue());
+        assertEquals(installs("installed"), this.data.getValue());
+
+        this.data.failScan = false;
+        publish(Collections.emptyList());
+        assertFalse(this.data.getScanFailed().getValue());
+        assertTrue(this.data.getValue().isEmpty());
+    }
+
     private void publish(List<AdwareInstall> snapshot) {
         this.data.next = snapshot;
         this.data.refresh();
@@ -128,14 +147,16 @@ public class AdwareRefreshTest {
     private static final class Fixture extends AdwareLiveData {
         List<AdwareInstall> next = Collections.emptyList();
         int scanCount;
+        boolean failScan;
 
         Fixture(Executor scans, Executor main) {
             super(null, scans, main);
         }
 
-        @Override List<AdwareInstall> loadData() {
+        @Override public ScanResult loadData() {
             this.scanCount++;
-            return new ArrayList<>(this.next);
+            if (this.failScan) throw new SecurityException("Scan unavailable");
+            return new ScanResult(new ArrayList<>(this.next), false);
         }
     }
 

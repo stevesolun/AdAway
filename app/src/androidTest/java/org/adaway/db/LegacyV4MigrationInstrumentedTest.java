@@ -23,7 +23,7 @@ public class LegacyV4MigrationInstrumentedTest {
     private static final String SOURCE_URL = "https://legacy-v4.example/hosts";
     private static final String INDEX_SQL = "SELECT sql FROM sqlite_master "
             + "WHERE name = 'index_host_entries_host'";
-    private static final Migration[] MIGRATIONS_4_TO_32 = {
+    private static final Migration[] MIGRATIONS_4_TO_33 = {
             Migrations.MIGRATION_4_5,
             Migrations.MIGRATION_5_6,
             Migrations.MIGRATION_6_7,
@@ -51,7 +51,8 @@ public class LegacyV4MigrationInstrumentedTest {
             Migrations.MIGRATION_28_29,
             Migrations.MIGRATION_29_30,
             Migrations.MIGRATION_30_31,
-            Migrations.MIGRATION_31_32
+            Migrations.MIGRATION_31_32,
+            Migrations.MIGRATION_32_33
     };
 
     @Rule
@@ -59,7 +60,7 @@ public class LegacyV4MigrationInstrumentedTest {
             InstrumentationRegistry.getInstrumentation(), AppDatabase.class);
 
     @Test
-    public void tableForm4To32PreservesUserRulesAndSources() throws Exception {
+    public void tableForm4To33PreservesUserRulesAndSources() throws Exception {
         try (SupportSQLiteDatabase db = this.helper.createDatabase(TEST_DB, 4)) {
             seedSavedState(db);
             seedCachedEntry(db);
@@ -67,7 +68,7 @@ public class LegacyV4MigrationInstrumentedTest {
         }
 
         try (SupportSQLiteDatabase db = this.helper.runMigrationsAndValidate(
-                TEST_DB, 32, true, MIGRATIONS_4_TO_32)) {
+                TEST_DB, 33, true, MIGRATIONS_4_TO_33)) {
             assertSavedState(db);
             assertCachedEntry(db);
             assertEquals("example.cached", queryString(db,
@@ -76,7 +77,7 @@ public class LegacyV4MigrationInstrumentedTest {
     }
 
     @Test
-    public void viewForm4To32PreservesUserRulesAndSources() throws Exception {
+    public void viewForm4To33PreservesUserRulesAndSources() throws Exception {
         // The checked-in v4 export has the table form; reach the older view via real 3->4.
         try (SupportSQLiteDatabase db = this.helper.createDatabase(TEST_DB, 3)) {
             db.beginTransaction();
@@ -93,7 +94,7 @@ public class LegacyV4MigrationInstrumentedTest {
         }
 
         try (SupportSQLiteDatabase db = this.helper.runMigrationsAndValidate(
-                TEST_DB, 32, true, MIGRATIONS_4_TO_32)) {
+                TEST_DB, 33, true, MIGRATIONS_4_TO_33)) {
             assertSavedState(db);
             assertEquals("table", hostEntriesType(db));
         }
@@ -135,7 +136,7 @@ public class LegacyV4MigrationInstrumentedTest {
     }
 
     private static void assertSavedState(SupportSQLiteDatabase db) {
-        assertEquals(32, db.getVersion());
+        assertEquals(33, db.getVersion());
         assertEquals(2, queryInt(db, "SELECT COUNT(*) FROM hosts_sources"));
         assertEquals(SOURCE_URL, queryString(db,
                 "SELECT url FROM hosts_sources WHERE id = 42"));

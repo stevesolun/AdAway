@@ -19,7 +19,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 
 import org.adaway.R;
 import org.adaway.helper.PreferenceHelper;
-import org.adaway.testing.InstrumentedTestState;
 import org.adaway.util.Constants;
 import org.junit.After;
 import org.junit.Before;
@@ -34,22 +33,25 @@ import java.util.Set;
 @RunWith(AndroidJUnit4.class)
 public class VpnBuilderExcludedApplicationsInstrumentedTest {
     private Context context;
+    private SharedPreferences.Editor restore;
 
     @Before
     public void setUp() {
         this.context = ApplicationProvider.getApplicationContext();
-        InstrumentedTestState.resetForPassiveRootUi(
-                this.context,
-                "set up VPN builder exclusions");
+        SharedPreferences prefs = context.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE);
+        String system = context.getString(R.string.pref_vpn_excluded_system_apps_key);
+        String user = context.getString(R.string.pref_vpn_excluded_user_apps_key);
+        restore = prefs.edit().remove(system).remove(user);
+        if (prefs.contains(system)) restore.putString(system, prefs.getString(system, null));
+        if (prefs.contains(user)) {
+            restore.putStringSet(user, new HashSet<>(PreferenceHelper.getVpnExcludedApps(context)));
+        }
+        PreferenceHelper.setVpnExcludedApps(context, Collections.emptySet());
     }
 
     @After
     public void tearDown() {
-        if (this.context != null) {
-            InstrumentedTestState.resetForPassiveRootUi(
-                    this.context,
-                    "tear down VPN builder exclusions");
-        }
+        if (restore != null) assertTrue("Could not restore VPN exclusions", restore.commit());
     }
 
     @Test

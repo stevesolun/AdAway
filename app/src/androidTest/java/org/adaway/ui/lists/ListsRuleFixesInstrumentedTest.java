@@ -56,6 +56,7 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry;
 import androidx.test.runner.lifecycle.Stage;
 import androidx.viewpager2.widget.ViewPager2;
 
+import org.adaway.AdAwayApplication;
 import org.adaway.R;
 import org.adaway.db.AppDatabase;
 import org.adaway.db.entity.HostListItem;
@@ -234,6 +235,90 @@ public class ListsRuleFixesInstrumentedTest {
     }
 
     @Test(timeout = 60_000)
+    public void draggingRuleSwitchPersistsUserChangeButDownloadedChangeNeedsConfirmation()
+            throws Exception {
+        String downloaded = "downloaded-switch.invalid";
+        insertRule(BLOCKED, HOST, USER_SOURCE_ID);
+        insertRule(BLOCKED, downloaded, SOURCE);
+        launch(BLOCKED_HOSTS_TAB);
+        awaitRow(BLOCKED_HOSTS_TAB, HOST, true);
+        onActivity(activity -> dragSwitchOff(checkbox(row(activity, BLOCKED_HOSTS_TAB, HOST))));
+        awaitRule(USER_SOURCE_ID, HOST, false);
+        awaitRow(BLOCKED_HOSTS_TAB, HOST, false);
+        awaitRow(BLOCKED_HOSTS_TAB, downloaded, true);
+        onActivity(activity -> dragSwitchOff(checkbox(row(activity, BLOCKED_HOSTS_TAB, downloaded))));
+        awaitDialog();
+        onMain(() -> dialog().findViewById(android.R.id.button2).performClick());
+        await("confirmation dismissed", () -> onMainResult(() -> dialogOrNull() == null));
+        awaitDisk();
+        awaitRow(BLOCKED_HOSTS_TAB, downloaded, true);
+        assertTrue(rule(SOURCE, downloaded).isEnabled());
+        assertNull(rule(USER_SOURCE_ID, downloaded));
+        assertFalse(rule(USER_SOURCE_ID, HOST).isEnabled());
+    }
+
+    private static void dragSwitchOff(CompoundButton button) {
+        button.jumpDrawablesToCurrentState();
+        boolean rtl = button.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        long down = SystemClock.uptimeMillis();
+        // Release outside the control so a regular tap cannot satisfy the drag test.
+        float[] positions = {0.75f, 0.5f, -0.5f, -0.5f};
+        int[] actions = {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE,
+                MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP};
+        for (int i = 0; i < actions.length; i++) {
+            float x = button.getWidth() * (rtl ? 1 - positions[i] : positions[i]);
+            MotionEvent event = MotionEvent.obtain(down, down + i * 20L, actions[i],
+                    x, button.getHeight() / 2f, 0);
+            try {
+                button.dispatchTouchEvent(event);
+            } finally {
+                event.recycle();
+            }
+        }
+    }
+
+    @Test(timeout = 60_000)
+    public void wildcardAllowCannotMoveToBlockedEvenFromAnOlderSelection() throws Exception {
+        String wildcard = "*." + HOST;
+        insertRule(ALLOWED, HOST, USER_SOURCE_ID);
+        HostListItem selected = rule(USER_SOURCE_ID, HOST);
+        ListsViewModel model = newModel();
+        onMain(() -> {
+            assertTrue(ListsViewModel.canMoveListItem(selected));
+            assertTrue(model.updateListItem(selected, wildcard, null));
+            model.moveListItem(selected);
+        });
+        awaitDisk();
+        HostListItem edited = rule(USER_SOURCE_ID, wildcard);
+        assertEquals(ALLOWED, edited.getType());
+        assertFalse(ListsViewModel.canMoveListItem(edited));
+        launch(ALLOWED_HOSTS_TAB);
+        awaitRow(ALLOWED_HOSTS_TAB, wildcard, true);
+        onActivity(activity -> {
+            row(activity, ALLOWED_HOSTS_TAB, wildcard).performLongClick();
+            ActionMode mode = actionMode(activity, ALLOWED_HOSTS_TAB);
+            assertFalse(mode.getMenu().findItem(R.id.move_action).isVisible());
+            mode.finish();
+        });
+    }
+
+    @Test(timeout = 60_000)
+    public void downloadedWildcardAllowTogglesOnlyItsOwnRow() {
+        String wildcard = "*." + HOST;
+        insertRule(ALLOWED, wildcard, SOURCE);
+        insertRule(ALLOWED, wildcard, OTHER_SOURCE);
+        HostListItem selected = rule(SOURCE, wildcard);
+        assertFalse(ListsViewModel.canMoveListItem(selected));
+        launch(ALLOWED_HOSTS_TAB);
+        awaitRow(ALLOWED_HOSTS_TAB, wildcard, true);
+        onActivity(activity -> ((AbstractListFragment) fragment(activity, ALLOWED_HOSTS_TAB))
+                .onToggleListItem(selected, false));
+        awaitRule(SOURCE, wildcard, false);
+        assertTrue(rule(OTHER_SOURCE, wildcard).isEnabled());
+        assertNull(rule(USER_SOURCE_ID, wildcard));
+    }
+
+    @Test(timeout = 60_000)
     public void twoUserRowTapsBeforePagingRebindRestoreTheRule() throws Exception {
         insertRule(BLOCKED, HOST, USER_SOURCE_ID);
         launch(BLOCKED_HOSTS_TAB);
@@ -402,6 +487,9 @@ public class ListsRuleFixesInstrumentedTest {
                 return lists.hasWindowFocus() && insets != null
                         && !insets.isVisible(WindowInsetsCompat.Type.ime());
             }));
+            // IME visibility flips before the exit animation finishes. Wait for the window
+            // to settle before reading the navigation bar coordinates and injecting one tap.
+            inst.getUiAutomation().waitForIdle(350, TIMEOUT_MS);
             tapVisibleControl(lists, R.id.lists_navigation_redirected);
             await("Redirected tab selected", () -> onMainResult(() -> {
                 ViewPager2 pager = lists.findViewById(R.id.lists_view_pager);
@@ -482,8 +570,10 @@ public class ListsRuleFixesInstrumentedTest {
             assertNull(row(activity, BLOCKED_HOSTS_TAB, "alpha-0.invalid"));
         });
         ListsActivity[] previous = new ListsActivity[1];
+        EditText[] oldEditor = new EditText[1];
         onActivity(activity -> {
             previous[0] = activity;
+            oldEditor[0] = editor(activity, BLOCKED_HOSTS_TAB);
             activity.recreate();
         });
         await("replacement activity", () -> {
@@ -492,6 +582,10 @@ public class ListsRuleFixesInstrumentedTest {
         });
         awaitRow(BLOCKED_HOSTS_TAB, "beta-0.invalid", true);
         onActivity(activity -> {
+            assertEquals("beta", editor(activity, BLOCKED_HOSTS_TAB).getText().toString());
+            oldEditor[0].setText("stale");
+            assertEquals("A destroyed tab must not replace the current query",
+                    "beta", model(activity).getSearchQuery());
             assertEquals("beta", editor(activity, BLOCKED_HOSTS_TAB).getText().toString());
             model(activity).clearSearch();
         });
@@ -818,12 +912,19 @@ public class ListsRuleFixesInstrumentedTest {
         database.hostsListItemDao().insert(item);
     }
 
-    private static AppDatabase swapDatabase(AppDatabase replacement) throws Exception {
+    private AppDatabase swapDatabase(AppDatabase replacement) throws Exception {
         Field field = AppDatabase.class.getDeclaredField("instance");
         field.setAccessible(true);
-        AppDatabase previous = (AppDatabase) field.get(null);
-        field.set(null, replacement);
-        return previous;
+        Field blocker = AdAwayApplication.class.getDeclaredField("adBlockModel");
+        blocker.setAccessible(true);
+        AdAwayApplication app = (AdAwayApplication) context.getApplicationContext();
+        // Models retain their original DAOs even after invalidating the VPN rule cache.
+        synchronized (app) {
+            AppDatabase previous = (AppDatabase) field.get(null);
+            field.set(null, replacement);
+            blocker.set(app, null);
+            return previous;
+        }
     }
 
     private static void awaitDisk() throws InterruptedException {

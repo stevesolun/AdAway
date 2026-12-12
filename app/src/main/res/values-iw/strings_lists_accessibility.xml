@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="lists_block_rule_label">כלל חסימה עבור %1$s</string>
+    <string name="lists_allow_rule_label">כלל היתר עבור %1$s</string>
+    <string name="lists_redirect_rule_label">כלל הפניה עבור %1$s</string>
+</resources>

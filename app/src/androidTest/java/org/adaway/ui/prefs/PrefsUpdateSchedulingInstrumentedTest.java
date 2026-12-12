@@ -12,6 +12,7 @@ import static android.Manifest.permission.POST_NOTIFICATIONS;
 import static android.os.Build.VERSION.SDK_INT;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
@@ -20,6 +21,7 @@ import android.os.SystemClock;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 import androidx.annotation.NonNull;
+import androidx.preference.Preference;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -39,6 +41,8 @@ import org.adaway.model.update.UpdateModel;
 import org.adaway.model.update.UpdateStore;
 import org.adaway.testing.InstrumentedTestState;
 import org.adaway.ui.home.HomeActivity;
+import org.adaway.ui.hosts.FilterSetStore;
+import org.adaway.ui.hosts.FilterSetUpdateService;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -87,6 +91,10 @@ public class PrefsUpdateSchedulingInstrumentedTest {
     @Test(timeout = 60_000)
     public void hostsUpdatePreferenceTogglesPeriodicWorkAndUnmeteredConstraint()
             throws Exception {
+        FilterSetStore.ensureGlobalDefaults(this.context);
+        FilterSetStore.setGlobalSchedule(this.context, FilterSetStore.SCHEDULE_DAILY, 1, 3, 0);
+        FilterSetUpdateService.syncPreferences(this.context);
+        assertSingleActiveWork(FilterSetUpdateService.WORK_NAME, NetworkType.CONNECTED);
         try (ActivityScenario<PrefsActivity> ignored =
                      ActivityScenario.launch(PrefsActivity.class)) {
             openUpdatePreferences();
@@ -100,11 +108,42 @@ public class PrefsUpdateSchedulingInstrumentedTest {
                     this.context.getString(R.string.pref_update_sync_unmetered_only),
                     1);
             assertSingleActiveWork(this.hostsUpdateWorkName, NetworkType.UNMETERED);
+            assertSingleActiveWork(FilterSetUpdateService.WORK_NAME, NetworkType.UNMETERED);
 
             clickAccessibilityText(
                     this.context.getString(R.string.pref_update_check_hosts_daily),
                     2);
             assertNoActiveWork(this.hostsUpdateWorkName);
+            clickAccessibilityText(this.context.getString(R.string.pref_update_sync_unmetered_only), 1);
+            assertSingleActiveWork(FilterSetUpdateService.WORK_NAME, NetworkType.CONNECTED);
+            assertNoActiveWork(this.hostsUpdateWorkName);
+
+            FilterSetStore.setGlobalSchedule(this.context, FilterSetStore.SCHEDULE_OFF, 1, 3, 0);
+            FilterSetUpdateService.syncPreferences(this.context);
+            assertNoActiveWork(FilterSetUpdateService.WORK_NAME);
+            clickAccessibilityText(this.context.getString(R.string.pref_update_sync_unmetered_only), 1);
+            assertNoActiveWork(this.hostsUpdateWorkName);
+            assertNoActiveWork(FilterSetUpdateService.WORK_NAME);
+        }
+    }
+
+    @Test(timeout = 60_000)
+    public void malformedSwitchValuesDoNotChangeUpdateSchedules() throws Exception {
+        try (ActivityScenario<PrefsActivity> scenario = ActivityScenario.launch(PrefsActivity.class)) {
+            scenario.onActivity(activity -> {
+                PrefsUpdateFragment fragment = new PrefsUpdateFragment();
+                activity.getSupportFragmentManager().beginTransaction()
+                        .replace(android.R.id.content, fragment).commitNow();
+                for (int key : new int[]{R.string.pref_update_check_app_daily_key,
+                        R.string.pref_update_check_hosts_daily_key, R.string.pref_update_only_on_wifi_key}) {
+                    Preference preference = fragment.findPreference(activity.getString(key));
+                    assertNotNull(preference);
+                    assertFalse(preference.callChangeListener(null));
+                    assertFalse(preference.callChangeListener("true"));
+                }
+            });
+            assertNoActiveWork(this.hostsUpdateWorkName);
+            assertNoActiveWork(this.apkUpdateWorkName);
         }
     }
 

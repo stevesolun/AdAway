@@ -136,8 +136,7 @@ public class DiscoverRecoveryInstrumentedTest {
         Instrumentation.ActivityMonitor editor = inst.addMonitor(SourceEditActivity.class.getName(),
                 new Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null), true);
         try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
-            scenario.onActivity(activity -> activity.getSupportFragmentManager().beginTransaction()
-                    .replace(R.id.nav_fragment_container, new DiscoverFilterListsFragment()).commitNow());
+            scenario.onActivity(activity -> activity.navigateTo(R.id.nav_discover));
             waitForUi(scenario, "current directory and all retained actions visible", a -> {
                 RecyclerView rows = a.findViewById(R.id.filterlistsRecyclerView);
                 return a.hasWindowFocus() && rows != null && rows.getAdapter() != null
@@ -321,9 +320,7 @@ public class DiscoverRecoveryInstrumentedTest {
                 .putInt(FilterListsSubscribeAllWorker.KEY_LAST_RUN_REVIEW_COUNT, 121)
                 .putStringSet(FilterListsSubscribeAllWorker.KEY_LAST_RUN_UNSUPPORTED_IDS, unsupported)
                 .commit());
-        scenario.onActivity(activity -> activity.getSupportFragmentManager().beginTransaction()
-                .replace(R.id.nav_fragment_container, new DiscoverFilterListsFragment())
-                .commitNow());
+        scenario.onActivity(activity -> activity.navigateTo(R.id.nav_discover));
         AtomicBoolean ready = new AtomicBoolean();
         long deadline = SystemClock.elapsedRealtime() + 10000;
         while (!ready.get() && SystemClock.elapsedRealtime() < deadline) {

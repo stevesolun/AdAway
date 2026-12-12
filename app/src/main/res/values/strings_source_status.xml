@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <plurals name="source_status_skipped">
+        <item quantity="one">%1$d skipped</item>
+        <item quantity="other">%1$d skipped</item>
+    </plurals>
+    <string name="source_status_dns_safe">DNS-safe: exact hosts and plain domains</string>
+    <string name="source_status_unknown_syntax">Limited support: unknown syntax</string>
+    <string name="source_status_browser_rules">Limited support: browser semantics skipped</string>
+    <string name="source_status_dns_safe_short">DNS-safe</string>
+    <string name="source_status_unknown_syntax_short">Unknown syntax</string>
+    <string name="source_status_domains_only">Domain extraction only</string>
+    <string name="source_status_zero_domains">0 domains</string>
+    <string name="filter_support_dns">Matches exact hostnames and plain domains. Browser-only options, exceptions, cosmetic rules and scriptlets are not supported.</string>
+    <string name="filter_support_unknown">Unknown format. You can add it individually if a direct download URL is available. Bulk subscription skips it.</string>
+    <string name="filter_support_domains">Domain extraction only. AdAway skips exceptions, redirects, URL paths, browser options, cosmetic rules, scriptlets and rules that cannot safely be reduced to domains.</string>
+</resources>

@@ -71,7 +71,8 @@ public class SourceModelOfflineFileTest {
                 return CONNECTIVITY_SERVICE.equals(name) ? null : super.getSystemService(name);
             }
         };
-        sourceModel = new SourceModel(offlineContext, database);
+        // This fixture checks both the active rules and the optional root export stage.
+        sourceModel = new SourceModel(offlineContext, database, () -> false);
     }
 
     @After
@@ -355,14 +356,28 @@ public class SourceModelOfflineFileTest {
     public void targetedDisabledUrlCleansUpOfflineWithoutTouchingUserRules() throws Exception {
         insertSource(USER_SOURCE_ID, USER_SOURCE_URL, true);
         insertHost(USER_HOST, USER_SOURCE_ID);
-        insertSource(URL_SOURCE_ID, URL, false);
+        insertSource(URL_SOURCE_ID, URL, true);
         insertHost(OLD_HOST, URL_SOURCE_ID);
+        database.hostsSourceDao().applySourceSelection(URL_SOURCE_ID, false);
+        database.hostsSourceDao().updateEntityTag(URL_SOURCE_ID, "cached");
         database.hostsSourceDao().updateDownloadError(URL_SOURCE_ID, "previous failure");
 
+        assertNull("A stale UI refresh may not acknowledge a disabled row",
+                sourceModel.retrieveHostsSourceWithReceipt(URL_SOURCE_ID));
+        assertEquals("A stale UI refresh must not clear cached rules", 1,
+                queryInt("SELECT COUNT(*) FROM hosts_lists WHERE source_id = ?", URL_SOURCE_ID));
+        sourceModel.retrieveHostsSources(Arrays.asList(URL_SOURCE_ID, USER_SOURCE_ID, -999));
+        assertEquals("Scheduled refresh is not an explicit cleanup", 1,
+                queryInt("SELECT COUNT(*) FROM hosts_lists WHERE source_id = ? AND enabled = 0", URL_SOURCE_ID));
+        assertEquals("cached", database.hostsSourceDao().getById(URL_SOURCE_ID).orElseThrow().getEntityTag());
+        assertEquals(ALLOWED, database.hostEntryDao().resolveEntry(OLD_HOST).getType());
+
         sourceModel.retrieveHostsSource(URL_SOURCE_ID);
+        assertEquals("Explicit cleanup still works offline", 0,
+                queryInt("SELECT COUNT(*) FROM hosts_lists WHERE source_id = ?", URL_SOURCE_ID));
+        assertNull(database.hostsSourceDao().getById(URL_SOURCE_ID).orElseThrow().getEntityTag());
         sourceModel.retrieveHostsSource(USER_SOURCE_ID);
         sourceModel.retrieveHostsSource(-999);
-        sourceModel.retrieveHostsSources(Arrays.asList(URL_SOURCE_ID, USER_SOURCE_ID, -999));
 
         assertEquals(ACTIVE_GENERATION, activeGeneration());
         assertEquals(0, queryInt("SELECT COUNT(*) FROM hosts_lists WHERE source_id = ?",
@@ -396,6 +411,7 @@ public class SourceModelOfflineFileTest {
         insertSource(FILE_SOURCE_ID, FILE_URL, true);
         insertSource(URL_SOURCE_ID, URL, true);
         insertHost(OLD_HOST, FILE_SOURCE_ID);
+        database.hostsSourceDao().updateSkippedCount(FILE_SOURCE_ID, 7);
         try {
             sourceModel.retrieveHostsSources(Arrays.asList(FILE_SOURCE_ID, URL_SOURCE_ID));
             fail("A mixed update must not commit a partial local import");
@@ -408,6 +424,7 @@ public class SourceModelOfflineFileTest {
                 .getType());
         assertNull(database.hostsSourceDao().getById(FILE_SOURCE_ID).orElseThrow()
                 .getLocalModificationDate());
+        assertEquals(7, database.hostsSourceDao().getById(FILE_SOURCE_ID).orElseThrow().getSkippedCount());
         assertTargetedCleanup();
         assertEquals(Integer.valueOf(17), sourceModel.runSourceMutation(() -> 17));
     }

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="filter_last_updated">עודכן לפני %1$s</string>
+    <string name="filter_never_updated">טרם עודכן</string>
+    <string name="filter_update_available">עדכון זמין</string>
+    <string name="filter_disabled">לא פעיל</string>
+    <string name="filter_source_download_error">ההורדה נכשלה: %1$s</string>
+    <string name="filter_source_no_dns_rules">לא נמצאו כללי DNS מתאימים. יש לבחור קובץ hosts או רשימה של שמות מתחם.</string>
+    <string name="filter_source_previous_rules">לא נמצאו כללי DNS מתאימים. הכללים הקודמים נשמרו. כדי להפסיק להשתמש בהם, יש להשבית את הרשימה ולהחיל את השינוי.</string>
+    <string name="filter_source_toggle_description">הפעלה או השבתה של המקור %1$s</string>
+    <string name="filter_source_update_action">עדכון %1$s</string>
+    <string name="filter_category_update_failed">לא ניתן לשמור את הבחירה. יש ללחוץ שוב על המתג כדי לנסות שנית.</string>
+
+    <plurals name="source_status_skipped">
+        <item quantity="one">שורה אחת הושמטה</item>
+        <item quantity="two">הושמטו %1$d שורות</item>
+        <item quantity="other">הושמטו %1$d שורות</item>
+    </plurals>
+    <string name="source_status_dns_safe">מתאים לסינון DNS: שמות מארחים מדויקים ושמות מתחם רגילים</string>
+    <string name="source_status_unknown_syntax">תמיכה מוגבלת: תחביר לא מוכר</string>
+    <string name="source_status_browser_rules">תמיכה מוגבלת: כללים לדפדפן הושמטו</string>
+    <string name="source_status_dns_safe_short">מתאים לסינון DNS</string>
+    <string name="source_status_unknown_syntax_short">תחביר לא מוכר</string>
+    <string name="source_status_domains_only">חילוץ שמות מתחם בלבד</string>
+    <string name="source_status_zero_domains">0 שמות מתחם</string>
+    <string name="filter_support_dns">התאמה מדויקת לשמות מארחים ולשמות מתחם. אין תמיכה באפשרויות לדפדפן, בחריגים, בהסתרת רכיבים או בסקריפטים.</string>
+    <string name="filter_support_unknown">התבנית לא מוכרת. אפשר להוסיף את הרשימה בנפרד אם יש קישור ישיר להורדה. בעת הרשמה למספר רשימות המערכת תדלג עליה.</string>
+    <string name="filter_support_domains">חילוץ שמות מתחם בלבד. הרשימה תסונן ללא חריגים, הפניות, נתיבי כתובות, אפשרויות לדפדפן, הסתרת רכיבים, סקריפטים וכללים שאי אפשר לצמצם בבטחה לשמות מתחם.</string>
+</resources>

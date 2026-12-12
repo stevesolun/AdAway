@@ -7,6 +7,7 @@ import static org.adaway.model.adblocking.AdBlockMethod.VPN;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
@@ -21,6 +22,7 @@ import android.view.ViewConfiguration;
 import android.widget.TextView;
 
 import androidx.fragment.app.Fragment;
+import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
@@ -52,7 +54,12 @@ import org.adaway.testing.InstrumentedTestState;
 import org.adaway.testing.UiEvidence;
 import org.adaway.ui.home.HomeActivity;
 import org.adaway.ui.hosts.FilterListsSubscribeAllWorker;
+import org.adaway.ui.hosts.FilterSetStore;
+import org.adaway.ui.hosts.HostsSourcesFragment;
+import org.adaway.ui.hosts.HostsSourcesViewModel;
+import org.adaway.ui.source.SourceScheduleStore;
 import org.adaway.util.AppExecutors;
+import org.adaway.util.Constants;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -64,10 +71,12 @@ import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -158,13 +167,241 @@ public class DiscoverUnsubscribeRuntimeInstrumentedTest {
         DiscoverFilterListsFragment fragment = new DiscoverFilterListsFragment();
         try (ActivityScenario<HomeActivity> scenario = mount(fragment)) {
             primeVpnCache();
+            List<HostsSource> before = database.hostsSourceDao().getAll();
+            scenario.onActivity(activity -> new ViewModelProvider(activity)
+                    .get(HostsSourcesViewModel.class).onSourcesChanged(before));
             scenario.onActivity(activity -> removeSingle(fragment));
             assertRemoved(SOURCE_ID, HOST);
             assertKept(SECOND_SOURCE_ID, SECOND_HOST);
-            waitForApplyAction(scenario);
+            waitForLocalRemoval(scenario, 1);
+            List<HostsSource> after = database.hostsSourceDao().getAll();
+            scenario.onActivity(activity -> {
+                HostsSourcesViewModel sources = new ViewModelProvider(activity).get(HostsSourcesViewModel.class);
+                sources.onSourcesChanged(after);
+                assertFalse("Returning to Sources should not prompt again", sources.getApplyState().isPending());
+                assertEquals(SourceApplyState.fingerprint(after), sources.getApplyState().getAppliedConfiguration());
+            });
+            assertNull("VPN removal must not leave a root checkpoint",
+                    application.getPendingSourceApply().read());
             assertEquals(1, sourceModel.syncCount.get());
             assertEquals(0, vpnModel.applyCount.get());
             assertEquals(0, sourceModel.networkRequests.get());
+        }
+    }
+
+    @Test
+    public void switchGroupAndSavedSetEvictBothDirectionsWithoutStartingVpn() throws Exception {
+        String name = "Local cache test";
+        try (ActivityScenario<HomeActivity> scenario = mount(new DiscoverFilterListsFragment())) {
+            primeVpnCache();
+            List<HostsSource> before = database.hostsSourceDao().getAll();
+            AtomicReference<HostsSourcesViewModel> owner = new AtomicReference<>();
+            scenario.onActivity(activity -> {
+                owner.set(new ViewModelProvider(activity).get(HostsSourcesViewModel.class));
+                owner.get().onSourcesChanged(before);
+                owner.get().setGroupEnabled(java.util.Arrays.asList(SOURCE_ID, SECOND_SOURCE_ID), false);
+            });
+            drainDiskIo();
+            assertEquals(ALLOWED, vpnModel.getEntry(HOST).getType());
+            assertEquals(ALLOWED, vpnModel.getEntry(SECOND_HOST).getType());
+            assertEquals(BLOCKED, vpnModel.getEntry(UNRELATED_HOST).getType());
+            HostsSource disabled = database.hostsSourceDao().getById(SOURCE_ID).orElseThrow();
+            scenario.onActivity(activity -> owner.get().setSourceEnabled(disabled, true));
+            drainDiskIo();
+            assertEquals(BLOCKED, vpnModel.getEntry(HOST).getType());
+            assertEquals(ALLOWED, vpnModel.getEntry(SECOND_HOST).getType());
+
+            FilterSetStore.saveSet(application, name, Collections.singleton(SWITCH_URL));
+            String id = FilterSetStore.getSetIdForDisplayName(application, name);
+            AtomicReference<CompletableFuture<Integer>> committed = new AtomicReference<>();
+            scenario.onActivity(activity -> committed.set(HostsSourcesFragment.submitConfirmedFilterSet(
+                    application, owner.get(), name, Collections.singleton(SWITCH_URL), id,
+                    AppExecutors.getInstance().diskIO())));
+            assertEquals(Integer.valueOf(0), committed.get().get(TIMEOUT_MS, TimeUnit.MILLISECONDS));
+            assertEquals(ALLOWED, vpnModel.getEntry(HOST).getType());
+            assertEquals(BLOCKED, vpnModel.getEntry(SECOND_HOST).getType());
+            assertEquals(ALLOWED, vpnModel.getEntry(UNRELATED_HOST).getType());
+            assertEquals(0, sourceModel.networkRequests.get());
+            assertEquals(0, sourceModel.syncCount.get());
+            assertEquals(0, vpnModel.applyCount.get());
+        } finally {
+            FilterSetStore.deleteSet(application, name);
+        }
+    }
+
+    @Test
+    public void vpnRemovalCannotAcknowledgeAnUnrelatedPendingSelection() throws Exception {
+        DiscoverFilterListsFragment fragment = new DiscoverFilterListsFragment();
+        try (ActivityScenario<HomeActivity> scenario = mount(fragment)) {
+            primeVpnCache();
+            List<HostsSource> before = database.hostsSourceDao().getAll();
+            scenario.onActivity(activity -> {
+                HostsSourcesViewModel owner = new ViewModelProvider(activity).get(HostsSourcesViewModel.class);
+                owner.onSourcesChanged(before);
+                owner.setGroupEnabled(Collections.singletonList(UNRELATED_SOURCE_ID), false);
+            });
+            drainDiskIo();
+            List<HostsSource> changed = database.hostsSourceDao().getAll();
+            scenario.onActivity(activity -> {
+                new ViewModelProvider(activity).get(HostsSourcesViewModel.class).onSourcesChanged(changed);
+                removeSingle(fragment);
+            });
+            waitForLocalRemoval(scenario, 1);
+            List<HostsSource> after = database.hostsSourceDao().getAll();
+            scenario.onActivity(activity -> {
+                HostsSourcesViewModel owner = new ViewModelProvider(activity).get(HostsSourcesViewModel.class);
+                owner.onSourcesChanged(after);
+                assertTrue(owner.getApplyState().isPending());
+                assertEquals(SourceApplyState.fingerprint(before), owner.getApplyState().getAppliedConfiguration());
+            });
+            assertEquals(SourceApplyState.fingerprint(before), application.getPendingSourceApply().read());
+            assertEquals(0, vpnModel.applyCount.get());
+        }
+    }
+
+    @Test
+    public void vpnRebuildRetryDoesNotReplayDeleteOrStartStoppedProtection() throws Exception {
+        DiscoverFilterListsFragment fragment = new DiscoverFilterListsFragment();
+        try (ActivityScenario<HomeActivity> scenario = mount(fragment)) {
+            primeVpnCache();
+            sourceModel.failSync = true;
+            scenario.onActivity(activity -> removeSingle(fragment));
+            waitForApplyAction(scenario);
+            assertFalse(database.hostsSourceDao().getById(SOURCE_ID).isPresent());
+            assertEquals(ALLOWED, vpnModel.getEntry(HOST).getType());
+            seedSource(SOURCE_ID, sourceUrl, HOST, null);
+            scenario.recreate();
+            waitForApplyAction(scenario);
+            sourceModel.failSync = false;
+            scenario.onActivity(activity -> activity.findViewById(
+                    com.google.android.material.R.id.snackbar_action).performClick());
+            waitForLocalRemoval(scenario, 1);
+            assertKept(SOURCE_ID, HOST);
+            assertNull(database.hostsSourceDao().getById(SOURCE_ID).orElseThrow().getFilterListId());
+            assertEquals(1, sourceModel.syncCount.get());
+            assertEquals(0, vpnModel.applyCount.get());
+            assertEquals(0, sourceModel.networkRequests.get());
+        } finally {
+            sourceModel.failSync = false;
+        }
+    }
+
+    @Test
+    public void directoryCannotRemoveDuringExportAndHoldsLeaseUntilRebuildCompletes() throws Exception {
+        DiscoverFilterListsFragment fragment = new DiscoverFilterListsFragment();
+        try (ActivityScenario<HomeActivity> scenario = mount(fragment)) {
+            primeVpnCache();
+            try (var export = application.getSourceOperations().acquire()) {
+                scenario.onActivity(activity -> removeSingle(fragment));
+                drainDiskIo();
+                assertKept(SOURCE_ID, HOST);
+                assertEquals(0, sourceModel.syncCount.get());
+            }
+            sourceModel.pauseSync = true;
+            scenario.onActivity(activity -> removeSingle(fragment));
+            try {
+                assertTrue(sourceModel.syncEntered.await(TIMEOUT_MS, TimeUnit.MILLISECONDS));
+                assertTrue("No new export during the rebuild", application.getSourceOperations().isBusy());
+                assertEquals("Evict the primed VPN decision immediately at commit",
+                        ALLOWED, vpnModel.getEntry(HOST).getType());
+            } finally {
+                sourceModel.releaseSync.countDown();
+            }
+            waitForLocalRemoval(scenario, 1);
+            assertFalse(application.getSourceOperations().isBusy());
+            assertRemoved(SOURCE_ID, HOST);
+        }
+    }
+
+    @Test
+    public void catalogCannotDeleteDuringExportOrRetargetAReplacementManualSource() throws Exception {
+        DiscoverCatalogFragment fragment = new DiscoverCatalogFragment();
+        try (ActivityScenario<HomeActivity> scenario = mount(fragment)) {
+            primeVpnCache();
+            try (var export = application.getSourceOperations().acquire()) {
+                scenario.onActivity(activity -> removeCatalog(fragment));
+                drainDiskIo();
+                assertKept(SOURCE_ID, HOST);
+            }
+            database.hostsSourceDao().delete(database.hostsSourceDao().getById(SOURCE_ID).orElseThrow());
+            int replacementId = SOURCE_ID + 10;
+            seedSource(replacementId, sourceUrl, HOST, null);
+            scenario.onActivity(activity -> removeCatalog(fragment));
+            drainDiskIo();
+            assertKept(replacementId, HOST);
+            assertEquals(0, sourceModel.syncCount.get());
+            assertFalse(application.getSourceOperations().isBusy());
+        }
+    }
+
+    @Test
+    public void upgradedMismatchedProvenanceAndManualRowsSurviveRemoveAll() throws Exception {
+        HostsSource edited = database.hostsSourceDao().getById(SECOND_SOURCE_ID).orElseThrow();
+        edited.setFilterListSelectedUrl("https://unrelated.invalid/hosts");
+        database.hostsSourceDao().update(edited);
+        seedDirectoryCache(SWITCH_SUMMARY);
+        assertTrue(application.getSharedPreferences("filterlists_cache", Context.MODE_PRIVATE)
+                .edit().putString("listUrl_" + SWITCH_LIST_ID, "https://unrelated.invalid/hosts").commit());
+        DiscoverFilterListsFragment fragment = new DiscoverFilterListsFragment();
+        try (ActivityScenario<HomeActivity> scenario = mount(fragment)) {
+            primeVpnCache();
+            awaitSwitch(scenario, false);
+            scenario.onActivity(activity -> removeBulk(fragment, true));
+            waitForLocalRemoval(scenario, 1);
+            assertRemoved(SOURCE_ID, HOST);
+            assertKept(SECOND_SOURCE_ID, SECOND_HOST);
+            assertKept(UNRELATED_SOURCE_ID, UNRELATED_HOST);
+            assertNoSubscriptionWork();
+        }
+    }
+
+    @Test
+    public void editedManualUrlDoesNotPreventExplicitSubscriptionToOriginalDirectoryUrl() throws Exception {
+        HostsSource edited = database.hostsSourceDao().getById(SECOND_SOURCE_ID).orElseThrow();
+        String manual = "https://manual.invalid/hosts";
+        edited.setUrl(manual); // Old editor kept the ID and the original selected URL.
+        database.hostsSourceDao().update(edited);
+        String before = SourceApplyState.fingerprint(database.hostsSourceDao().getAll());
+        seedDirectoryCache(SWITCH_SUMMARY);
+        assertTrue(application.getSharedPreferences("filterlists_cache", Context.MODE_PRIVATE)
+                .edit().putString("listUrl_" + SWITCH_LIST_ID, SWITCH_URL).commit());
+        try (ActivityScenario<HomeActivity> scenario = mount(new DiscoverFilterListsFragment())) {
+            tapCenter(awaitSwitch(scenario, false));
+            waitFor("separate directory subscription", () -> database.hostsSourceDao().getByUrl(SWITCH_URL).isPresent());
+            awaitSwitch(scenario, true);
+            assertTrue(assertRetriedMembership(before) != SECOND_SOURCE_ID);
+            assertEquals(SECOND_SOURCE_ID, database.hostsSourceDao().getByUrl(manual).orElseThrow().getId());
+            assertEquals(1, work(SourceUpdateService.WORK_NAME_NOW).size());
+        } finally {
+            WorkManager.getInstance(application).cancelUniqueWork(SourceUpdateService.WORK_NAME_NOW)
+                    .getResult().get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    @Test
+    public void cachedAliasCannotClaimOrRemoveAnotherListsUrl() throws Exception {
+        database.hostsSourceDao().delete(database.hostsSourceDao().getById(SECOND_SOURCE_ID).orElseThrow());
+        seedDirectoryCache(SWITCH_SUMMARY);
+        assertTrue(application.getSharedPreferences("filterlists_cache", Context.MODE_PRIVATE)
+                .edit().putString("listUrl_" + SWITCH_LIST_ID, sourceUrl).commit());
+        DiscoverFilterListsFragment fragment = new DiscoverFilterListsFragment();
+        try (ActivityScenario<HomeActivity> scenario = mount(fragment)) {
+            awaitSwitch(scenario, false);
+            scenario.onActivity(activity -> assertTrue(
+                    activity.findViewById(R.id.filterlistsSubscribeAllButton).isEnabled()));
+            tapCenter(awaitSwitch(scenario, false));
+            waitForUi(scenario, "duplicate URL explained", activity -> {
+                TextView snack = activity.findViewById(com.google.android.material.R.id.snackbar_text);
+                return snack != null && snack.isShown()
+                        && activity.getString(R.string.source_edit_duplicate_url).contentEquals(snack.getText());
+            });
+            awaitSwitch(scenario, false);
+            scenario.onActivity(activity -> activity.findViewById(R.id.filterlistsShowSubscribedSwitch).performClick());
+            waitForUi(scenario, "alias excluded from subscribed-only results", activity ->
+                    ((RecyclerView) activity.findViewById(R.id.filterlistsRecyclerView)).getAdapter().getItemCount() == 0);
+            assertEquals(Integer.valueOf(LIST_ID),
+                    database.hostsSourceDao().getByUrl(sourceUrl).orElseThrow().getFilterListId());
+            assertNoSubscriptionWork();
         }
     }
 
@@ -177,10 +414,49 @@ public class DiscoverUnsubscribeRuntimeInstrumentedTest {
             assertRemoved(SOURCE_ID, HOST);
             assertRemoved(SECOND_SOURCE_ID, SECOND_HOST);
             assertKept(UNRELATED_SOURCE_ID, UNRELATED_HOST);
-            waitForApplyAction(scenario);
+            waitForLocalRemoval(scenario, 2);
             assertEquals("Bulk removal should rebuild only once", 1, sourceModel.syncCount.get());
             assertEquals(0, vpnModel.applyCount.get());
             assertEquals(0, sourceModel.networkRequests.get());
+        }
+    }
+
+    @Test
+    public void secondRemovalFailureRollsBackRulesAndAllowsRetry() throws Exception {
+        DiscoverFilterListsFragment fragment = new DiscoverFilterListsFragment();
+        SourceScheduleStore.save(application, sourceUrl, FilterSetStore.SCHEDULE_DAILY, 1, 3, 0);
+        var schedules = application.getSharedPreferences(Constants.PREFS_SOURCE_SCHEDULES, Context.MODE_PRIVATE);
+        try (ActivityScenario<HomeActivity> scenario = mount(fragment)) {
+            primeVpnCache();
+            var sql = database.getOpenHelper().getWritableDatabase();
+            sql.execSQL("CREATE TEMP TRIGGER fail_second_directory_removal BEFORE DELETE ON hosts_sources "
+                    + "WHEN OLD.id IN (840101, 840102) AND "
+                    + "(SELECT count(*) FROM hosts_sources WHERE id IN (840101, 840102)) = 1 "
+                    + "BEGIN SELECT RAISE(ABORT, 'induced second delete failure'); END");
+            try {
+                scenario.onActivity(activity -> removeBulk(fragment, true));
+                drainDiskIo();
+                waitForUi(scenario, "failed removal enables retry", activity ->
+                        activity.findViewById(R.id.filterlistsRemoveAllButton).isEnabled());
+                assertKept(SOURCE_ID, HOST);
+                assertKept(SECOND_SOURCE_ID, SECOND_HOST);
+                assertKept(UNRELATED_SOURCE_ID, UNRELATED_HOST);
+                assertEquals(BLOCKED, database.hostEntryDao().resolveEntry(HOST).getType());
+                assertEquals(BLOCKED, database.hostEntryDao().resolveEntry(SECOND_HOST).getType());
+                assertEquals(FilterSetStore.SCHEDULE_DAILY, schedules.getInt("schedule_url_" + sourceUrl, -1));
+                assertFalse(application.getSourceOperations().isBusy());
+                assertEquals(0, sourceModel.syncCount.get());
+            } finally {
+                sql.execSQL("DROP TRIGGER IF EXISTS fail_second_directory_removal");
+            }
+            scenario.onActivity(activity -> removeBulk(fragment, true));
+            assertRemoved(SOURCE_ID, HOST);
+            assertRemoved(SECOND_SOURCE_ID, SECOND_HOST);
+            assertKept(UNRELATED_SOURCE_ID, UNRELATED_HOST);
+            assertEquals(1, sourceModel.syncCount.get());
+            assertFalse(schedules.getAll().keySet().stream().anyMatch(key -> key.endsWith(sourceUrl)));
+        } finally {
+            SourceScheduleStore.clear(application, sourceUrl);
         }
     }
 
@@ -228,7 +504,7 @@ public class DiscoverUnsubscribeRuntimeInstrumentedTest {
             assertRemoved(SOURCE_ID, HOST);
             assertKept(SECOND_SOURCE_ID, SECOND_HOST);
             assertKept(UNRELATED_SOURCE_ID, UNRELATED_HOST);
-            waitForApplyAction(scenario);
+            waitForLocalRemoval(scenario, 1);
             assertEquals(1, sourceModel.syncCount.get());
         }
     }
@@ -241,7 +517,7 @@ public class DiscoverUnsubscribeRuntimeInstrumentedTest {
             scenario.onActivity(activity -> removeCatalog(fragment));
             assertRemoved(SOURCE_ID, HOST);
             assertKept(SECOND_SOURCE_ID, SECOND_HOST);
-            waitForApplyAction(scenario);
+            waitForLocalRemoval(scenario, 1);
             assertEquals(1, sourceModel.syncCount.get());
             assertEquals(0, vpnModel.applyCount.get());
         }
@@ -254,16 +530,136 @@ public class DiscoverUnsubscribeRuntimeInstrumentedTest {
         try (ActivityScenario<HomeActivity> scenario = mount(fragment)) {
             RecordingRootModel rootModel = new RecordingRootModel(application);
             setApplicationField("adBlockModel", rootModel);
+            List<HostsSource> before = database.hostsSourceDao().getAll();
+            scenario.onActivity(activity -> new ViewModelProvider(activity)
+                    .get(HostsSourcesViewModel.class).onSourcesChanged(before));
             scenario.onActivity(activity -> removeCatalog(fragment));
             waitForApplyAction(scenario);
+            sourceModel.pauseSync = true;
             scenario.onActivity(activity -> activity.findViewById(
                     com.google.android.material.R.id.snackbar_action).performClick());
+            try {
+                assertTrue("Apply rebuild reached", sourceModel.syncEntered.await(TIMEOUT_MS, TimeUnit.MILLISECONDS));
+                scenario.recreate();
+                assertTrue(application.getSourceOperations().isBusy());
+            } finally {
+                sourceModel.releaseSync.countDown();
+            }
             waitFor("root configuration applied", () -> rootModel.applyCount.get() == 1);
+            waitFor("catalog removal acknowledged", () -> application.getPendingSourceApply().read() == null);
+            List<HostsSource> after = database.hostsSourceDao().getAll();
+            scenario.onActivity(activity -> {
+                HostsSourcesViewModel sources = new ViewModelProvider(activity).get(HostsSourcesViewModel.class);
+                sources.onSourcesChanged(after);
+                assertFalse("Returning to Sources should not prompt twice", sources.getApplyState().isPending());
+            });
             assertFalse("Removed rule must not be included in root installation",
                     rootModel.installedRemovedHost);
             assertTrue("Unrelated rule must still be installed", rootModel.installedUnrelatedHost);
             assertEquals(2, sourceModel.syncCount.get());
             assertEquals(0, sourceModel.networkRequests.get());
+        }
+    }
+
+    @Test
+    public void localRootApplyDoesNotAcknowledgeAPriorUnappliedSelection() throws Exception {
+        List<HostsSource> baseline = database.hostsSourceDao().getAll();
+        baseline.stream().filter(row -> row.getId() == UNRELATED_SOURCE_ID).findFirst().orElseThrow()
+                .setEnabled(false);
+        SourceApplyState state = new SourceApplyState();
+        state.updateSources(baseline);
+        var checkpoint = application.getPendingSourceApply();
+        checkpoint.beginSelection(state, false);
+        checkpoint.finishSelection(SourceApplyState.fingerprint(database.hostsSourceDao().getAll()));
+        RecordingRootModel rootModel = new RecordingRootModel(application);
+        setApplicationField("adBlockModel", rootModel);
+        DiscoverFilterListsFragment fragment = new DiscoverFilterListsFragment();
+        try (ActivityScenario<HomeActivity> scenario = mount(fragment)) {
+            scenario.onActivity(activity -> removeSingle(fragment));
+            waitForApplyAction(scenario);
+            scenario.onActivity(activity -> activity.findViewById(
+                    com.google.android.material.R.id.snackbar_action).performClick());
+            waitFor("local installation", () -> rootModel.applyCount.get() == 1);
+            drainDiskIo();
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            assertEquals(SourceApplyState.fingerprint(baseline), checkpoint.read());
+            SourceApplyState restored = SourceApplyState.fromPendingCheckpoint(checkpoint.read());
+            restored.updateSources(database.hostsSourceDao().getAll());
+            assertTrue(restored.isPending());
+        }
+    }
+
+    @Test
+    public void rootRemovalSurvivesRecreationDuringRebuildAndFreshTaskUntilSuccessfulApply() throws Exception {
+        String before = SourceApplyState.fingerprint(database.hostsSourceDao().getAll());
+        RecordingRootModel rootModel = new RecordingRootModel(application);
+        setApplicationField("adBlockModel", rootModel);
+        DiscoverFilterListsFragment fragment = new DiscoverFilterListsFragment();
+        try (ActivityScenario<HomeActivity> scenario = mount(fragment)) {
+            sourceModel.pauseSync = true;
+            scenario.onActivity(activity -> removeSingle(fragment));
+            try {
+                assertTrue(sourceModel.syncEntered.await(TIMEOUT_MS, TimeUnit.MILLISECONDS));
+                assertEquals(before, application.getPendingSourceApply().read());
+                assertFalse(database.hostsSourceDao().getById(SOURCE_ID).isPresent());
+                scenario.recreate();
+            } finally {
+                sourceModel.releaseSync.countDown();
+            }
+            waitForApplyAction(scenario);
+            assertEquals(1, sourceModel.syncCount.get());
+            assertEquals(0, rootModel.applyCount.get());
+        }
+        SourceApplyState restored = SourceApplyState.fromPendingCheckpoint(application.getPendingSourceApply().read());
+        restored.updateSources(database.hostsSourceDao().getAll());
+        assertTrue("Sources must not adopt the first post-removal rows as installed", restored.isPending());
+        try (ActivityScenario<HomeActivity> scenario = launchSingleFilter()) {
+            waitForApplyAction(scenario);
+            try (var export = application.getSourceOperations().acquire()) {
+                scenario.onActivity(activity -> activity.findViewById(
+                        com.google.android.material.R.id.snackbar_action).performClick());
+                assertEquals(before, application.getPendingSourceApply().read());
+                assertEquals(0, rootModel.applyCount.get());
+            }
+            scenario.recreate();
+            waitForApplyAction(scenario);
+            scenario.onActivity(activity -> activity.findViewById(
+                    com.google.android.material.R.id.snackbar_action).performClick());
+            waitFor("successful Apply retires exactly this checkpoint",
+                    () -> application.getPendingSourceApply().read() == null);
+            assertEquals(1, rootModel.applyCount.get());
+            assertFalse(rootModel.installedRemovedHost);
+            assertTrue(rootModel.installedUnrelatedHost);
+            assertEquals(2, sourceModel.syncCount.get());
+            assertEquals(0, sourceModel.networkRequests.get());
+            assertNoSubscriptionWork();
+        }
+    }
+
+    @Test
+    public void failedRebuildRetiresOnlyCommittedScheduleAndKeepsRootApplyPending() throws Exception {
+        String before = SourceApplyState.fingerprint(database.hostsSourceDao().getAll());
+        var schedules = application.getSharedPreferences(Constants.PREFS_SOURCE_SCHEDULES, Context.MODE_PRIVATE);
+        SourceScheduleStore.save(application, sourceUrl, FilterSetStore.SCHEDULE_DAILY, 1, 3, 0);
+        SourceScheduleStore.save(application, SWITCH_URL, FilterSetStore.SCHEDULE_OFF, 1, 3, 0);
+        DiscoverCatalogFragment fragment = new DiscoverCatalogFragment();
+        try (ActivityScenario<HomeActivity> scenario = mount(fragment)) {
+            sourceModel.failSync = true;
+            scenario.onActivity(activity -> removeCatalog(fragment));
+            waitForApplyAction(scenario);
+            scenario.onActivity(activity -> {
+                TextView message = activity.findViewById(com.google.android.material.R.id.snackbar_text);
+                assertEquals(activity.getString(R.string.filterlists_rebuild_failed), message.getText().toString());
+            });
+            assertFalse(database.hostsSourceDao().getById(SOURCE_ID).isPresent());
+            assertFalse(schedules.getAll().keySet().stream().anyMatch(key -> key.endsWith(sourceUrl)));
+            assertTrue(schedules.contains("schedule_url_" + SWITCH_URL));
+            assertEquals(before, application.getPendingSourceApply().read());
+            assertFalse(application.getSourceOperations().isBusy());
+        } finally {
+            sourceModel.failSync = false;
+            SourceScheduleStore.clear(application, sourceUrl);
+            SourceScheduleStore.clear(application, SWITCH_URL);
         }
     }
 
@@ -275,6 +671,87 @@ public class DiscoverUnsubscribeRuntimeInstrumentedTest {
     @Test
     public void catalogRemovalStillSynchronizesAfterViewIsDestroyed() throws Exception {
         assertDetachedRemoval(new DiscoverCatalogFragment());
+    }
+
+    @Test
+    public void restoredSubscriptionsCanBeRemovedWhenDirectoryFailsWithoutCache() throws Exception {
+        assertTrue(application.getSharedPreferences("filterlists_cache", Context.MODE_PRIVATE)
+                .edit().clear().commit());
+        try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(new Intent(application,
+                HomeActivity.class).putExtra(HomeActivity.EXTRA_NAV_DISCOVER, true))) {
+            primeVpnCache();
+            waitForUi(scenario, "offline state with local removal", activity -> {
+                View retry = activity.findViewById(R.id.filterlistsStateRetryButton);
+                View remove = activity.findViewById(R.id.filterlistsRemoveAllButton);
+                return retry != null && retry.isShown() && remove.isShown() && remove.isEnabled();
+            });
+            int requests = sourceModel.networkRequests.get();
+            assertTrue(requests > 0);
+            scenario.onActivity(activity -> {
+                assertFalse(activity.findViewById(R.id.filterlistsSubscribeAllButton).isEnabled());
+                assertTrue(activity.findViewById(R.id.filterlistsRemoveAllButton).performClick());
+            });
+            waitForUi(scenario, "Remove All confirmation", activity -> {
+                try {
+                    for (View root : WindowInspectorCompat.getGlobalWindowViews()) {
+                        TextView action = root.findViewById(android.R.id.button1);
+                        if (action != null && action.isShown() && activity.getString(
+                                R.string.filterlists_confirm_unsubscribe_all_action).contentEquals(action.getText())) {
+                            return action.performClick();
+                        }
+                    }
+                } catch (WindowInspectorCompat.ViewRetrievalException error) {
+                    throw new AssertionError(error);
+                }
+                return false;
+            });
+            waitForLocalRemoval(scenario, 2);
+            assertRemoved(SOURCE_ID, HOST);
+            assertRemoved(SECOND_SOURCE_ID, SECOND_HOST);
+            assertKept(UNRELATED_SOURCE_ID, UNRELATED_HOST);
+            assertEquals(requests, sourceModel.networkRequests.get());
+            assertNoSubscriptionWork();
+        }
+    }
+
+    @Test
+    public void switchOffAfterRecreationCancelsHeldSuccessfulLookupBeforeInsert() throws Exception {
+        database.hostsSourceDao().delete(database.hostsSourceDao().getById(SECOND_SOURCE_ID).orElseThrow());
+        sourceModel.syncHostEntries();
+        String before = SourceApplyState.fingerprint(database.hostsSourceDao().getAll());
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        sourceModel.client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            assertEquals("/lists/" + SWITCH_LIST_ID, chain.request().url().encodedPath());
+            entered.countDown();
+            try {
+                assertTrue(release.await(TIMEOUT_MS, TimeUnit.MILLISECONDS));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException(e);
+            }
+            String body = "{\"viewUrls\":[{\"url\":\"" + SWITCH_URL + "\"}]}";
+            return new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                    .code(200).message("OK").body(ResponseBody.create(body,
+                            MediaType.get("application/json"))).build();
+        }).build();
+        try (ActivityScenario<HomeActivity> scenario = launchSingleFilter()) {
+            tapCenter(awaitSwitch(scenario, false));
+            assertTrue(entered.await(TIMEOUT_MS, TimeUnit.MILLISECONDS));
+            scenario.recreate();
+            tapCenter(awaitSwitch(scenario, true, true));
+            awaitSwitch(scenario, false);
+            scenario.onActivity(activity -> assertNull(removalDialog(activity)));
+            release.countDown();
+            drainNetworkIo();
+            assertNull("A cancelled lookup must not publish a stale URL for the next attempt",
+                    application.getSharedPreferences("filterlists_cache", Context.MODE_PRIVATE)
+                            .getString("listUrl_" + SWITCH_LIST_ID, null));
+            assertFailedMembership(before);
+            awaitSwitch(scenario, false);
+        } finally {
+            release.countDown();
+        }
     }
 
     @Test
@@ -408,6 +885,20 @@ public class DiscoverUnsubscribeRuntimeInstrumentedTest {
         assertSingleRemovalDismissed(Dismiss.OUTSIDE);
     }
 
+    @Test
+    public void rotationCancelsAnUnconfirmedRemovalWithoutReplayingTheDialog() throws Exception {
+        String before = SourceApplyState.fingerprint(database.hostsSourceDao().getAll());
+        try (ActivityScenario<HomeActivity> scenario = launchSingleFilter()) {
+            primeVpnCache();
+            tapCenter(awaitSwitch(scenario, true));
+            waitForUi(scenario, "unconfirmed dialog", activity -> removalDialog(activity) != null);
+            scenario.recreate();
+            awaitSwitch(scenario, true);
+            scenario.onActivity(activity -> assertNull(removalDialog(activity)));
+            assertCancellationHadNoEffect(before);
+        }
+    }
+
     private void assertSingleRemovalDismissed(Dismiss dismiss) throws Exception {
         String before = SourceApplyState.fingerprint(database.hostsSourceDao().getAll());
         try (ActivityScenario<HomeActivity> scenario = launchSingleFilter()) {
@@ -496,6 +987,11 @@ public class DiscoverUnsubscribeRuntimeInstrumentedTest {
     }
 
     private static Rect awaitSwitch(ActivityScenario<HomeActivity> scenario, boolean checked) {
+        return awaitSwitch(scenario, checked, false);
+    }
+
+    private static Rect awaitSwitch(ActivityScenario<HomeActivity> scenario, boolean checked,
+                                    boolean pending) {
         Rect target = new Rect();
         waitForUi(scenario, SWITCH_NAME + " visible switch checked=" + checked, activity -> {
             RecyclerView list = activity.findViewById(R.id.filterlistsRecyclerView);
@@ -509,7 +1005,8 @@ public class DiscoverUnsubscribeRuntimeInstrumentedTest {
             MaterialSwitch toggle = holder.itemView.findViewById(R.id.filterlistsItemSwitch);
             if (!SWITCH_NAME.contentEquals(name.getText()) || toggle.isChecked() != checked
                     || !toggle.isShown() || !toggle.isEnabled() || !toggle.getGlobalVisibleRect(target)
-                    || activity.findViewById(R.id.filterlistsProgress).getVisibility() != View.GONE) return false;
+                    || activity.findViewById(R.id.filterlistsProgress).getVisibility()
+                        != (pending ? View.VISIBLE : View.GONE)) return false;
             int[] origin = new int[2];
             toggle.getRootView().getLocationOnScreen(origin);
             target.offset(origin[0], origin[1]);
@@ -578,7 +1075,9 @@ public class DiscoverUnsubscribeRuntimeInstrumentedTest {
                 int id = fragment instanceof DiscoverCatalogFragment
                         ? R.id.catalogRecyclerView : R.id.filterlistsRecyclerView;
                 RecyclerView recycler = activity.findViewById(id);
-                ready.set(recycler != null && recycler.getAdapter() != null
+                boolean loaded = fragment instanceof DiscoverCatalogFragment ||
+                        activity.findViewById(R.id.filterlistsRemoveAllButton).isEnabled();
+                ready.set(loaded && recycler != null && recycler.getAdapter() != null
                         && recycler.getAdapter().getItemCount() > 0
                         && recycler.findViewHolderForAdapterPosition(0) != null);
             });
@@ -609,6 +1108,16 @@ public class DiscoverUnsubscribeRuntimeInstrumentedTest {
     private void assertKept(int sourceId, String host) {
         assertTrue(database.hostsSourceDao().getById(sourceId).isPresent());
         assertEquals(BLOCKED, vpnModel.getEntry(host).getType());
+    }
+
+    private static void waitForLocalRemoval(ActivityScenario<HomeActivity> scenario, int count) {
+        waitForUi(scenario, "local VPN removal confirmed without another Apply", activity -> {
+            TextView message = activity.findViewById(com.google.android.material.R.id.snackbar_text);
+            View action = activity.findViewById(com.google.android.material.R.id.snackbar_action);
+            return message != null && message.isShown() && activity.getString(
+                    R.string.filterlists_unsubscribe_all_done, count).contentEquals(message.getText())
+                    && (action == null || !action.isShown());
+        });
     }
 
     private static void waitForApplyAction(ActivityScenario<HomeActivity> scenario) {
@@ -700,6 +1209,28 @@ public class DiscoverUnsubscribeRuntimeInstrumentedTest {
         throw new AssertionError("Timed out waiting for " + description);
     }
 
+    private static void drainNetworkIo() throws InterruptedException {
+        // A single sentinel could run on another worker while the held lookup is still publishing.
+        var pool = (java.util.concurrent.ThreadPoolExecutor) AppExecutors.getInstance().networkIO();
+        CountDownLatch reached = new CountDownLatch(pool.getCorePoolSize());
+        CountDownLatch resume = new CountDownLatch(1);
+        try {
+            for (int i = 0; i < pool.getCorePoolSize(); i++) {
+                pool.execute(() -> {
+                    reached.countDown();
+                    try {
+                        resume.await(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+            }
+            assertTrue(reached.await(TIMEOUT_MS, TimeUnit.MILLISECONDS));
+        } finally {
+            resume.countDown();
+        }
+    }
+
     private static void drainDiskIo() throws InterruptedException {
         CountDownLatch latch = new CountDownLatch(1);
         AppExecutors.getInstance().diskIO().execute(latch::countDown);
@@ -712,6 +1243,7 @@ public class DiscoverUnsubscribeRuntimeInstrumentedTest {
         final CountDownLatch syncEntered = new CountDownLatch(1);
         final CountDownLatch releaseSync = new CountDownLatch(1);
         volatile boolean pauseSync;
+        volatile boolean failSync;
         private volatile OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
             networkRequests.incrementAndGet();
             throw new IOException("Unsubscribe must not require network access");
@@ -730,6 +1262,7 @@ public class DiscoverUnsubscribeRuntimeInstrumentedTest {
 
         @Override
         public void syncHostEntries() {
+            if (failSync) throw new IllegalStateException("Induced post-commit rebuild failure");
             if (pauseSync) {
                 syncEntered.countDown();
                 try {

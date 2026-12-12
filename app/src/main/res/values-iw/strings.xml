@@ -19,6 +19,9 @@
 
 
     <string name="icon_update_status">מצב העדכון</string>
+    <string name="pause_update">השהיית העדכון</string>
+    <string name="resume_update">המשך העדכון</string>
+    <string name="stop_update">עצירת העדכון</string>
 
 
 
@@ -41,6 +44,40 @@
     <string name="checkbox_list_context_edit">ערוך</string>
     <string name="checkbox_list_context_delete">מחק</string>
 
+    <!-- Hosts sources -->
+    <string name="menu_check_updates">בדיקת עדכונים</string>
+    <string name="menu_update_all">עדכון כל המקורות והחלת ההגנה</string>
+    <string name="menu_save_filter_set">שמירת ערכת מסננים</string>
+    <string name="menu_apply_filter_set">החלת ערכת מסננים</string>
+    <string name="menu_schedule_filter_set">תזמון עדכונים לערכת מסננים</string>
+    <string name="menu_manage_filter_sets">ניהול ערכות מסננים שמורות</string>
+    <string name="menu_manage_schedules">ניהול תזמונים</string>
+    <string name="filter_set_saved">ערכת המסננים נשמרה</string>
+    <string name="filter_set_applied">ערכת המסננים הוחלה</string>
+    <string name="filter_set_none">אין ערכות מסננים שמורות</string>
+    <string name="filter_set_delete">מחיקה</string>
+    <string name="filter_set_delete_title">למחוק את ערכת המסננים?</string>
+    <string name="filter_set_delete_message">למחוק את ״%1$s״? גם תזמוני העדכון של הערכה יימחקו.</string>
+    <string name="filter_set_deleted">ערכת המסננים נמחקה</string>
+    <string name="filter_set_name_empty">יש להזין שם לערכת המסננים.</string>
+    <string name="filter_set_name_reserved">השם הזה שמור. יש לבחור שם אחר לערכת המסננים.</string>
+    <string name="filter_set_name_duplicate">כבר קיימת ערכת מסננים בשם הזה.</string>
+    <string name="filter_set_missing">ערכת המסננים הזו כבר לא זמינה.</string>
+    <string name="filter_set_changed_since_preview">ערכת המסננים השתנתה. יש לבחור בה שוב כדי לבדוק מה השתנה.</string>
+    <string name="filter_set_apply_preview_title">להחיל את ״%1$s״?</string>
+    <string name="filter_set_apply_preview_message">רשימות שיופעלו: %1$d, שיושבתו: %2$d, שיישארו פעילות: %3$d.</string>
+    <string name="filter_set_apply_preview_no_changes">אין שינוי ברשימות. ״הרשימות שלי״ כבר תואמות לערכה הזו.</string>
+    <string name="filter_set_apply_preview_disable_warning">החלת הערכה תשבית רשימות שפעילות כעת.</string>
+    <string name="filter_set_apply_preview_missing">רשימות שמורות שחסרות במכשיר ולכן לא ייכללו: %1$d.</string>
+    <string name="filter_set_apply_empty_title">להשבית את כל רשימות הסינון?</string>
+    <string name="filter_set_apply_empty_message">הערכה הזו ריקה. החלתה תשבית את כל רשימות הסינון הפעילות (%1$d). הכללים האישיים לא ישתנו.</string>
+    <string name="filter_set_apply_missing_only_title">רשימות הסינון חסרות במכשיר</string>
+    <string name="filter_set_apply_missing_only_message">אף אחת מהרשימות בערכה לא נמצאת במכשיר. החלת הערכה תשבית את כל רשימות הסינון הפעילות (%1$d). עד להוספת הרשימות החסרות, ״הרשימות שלי״ לא יתאימו לערכה.</string>
+    <string name="filter_set_apply_no_change_title">אין שינוי ברשימות</string>
+    <string name="filter_set_apply_no_change_active_message">״הרשימות שלי״ כבר תואמות לערכה הזו.</string>
+    <string name="filter_set_apply_set_active_message">״הרשימות שלי״ כבר תואמות לערכה ״%1$s״. להגדיר אותה כערכה הפעילה?</string>
+    <string name="filter_set_apply_set_active_button">הגדרה כפעילה</string>
+
     <!--Your lists-->
 
     <string name="import_success">גיבוי יובא בהצלחה מהאחסון החיצוני</string>
@@ -48,6 +85,7 @@
 
     <string name="export_success">הגיבוי יוצא בהצלחה לקובץ \'%s\' באחסון החיצוני שלך.</string>
     <string name="export_failed">ייצוא קובץ הגיבוי \'%s\' נכשל.</string>
+    <string name="export_invalid_rule">הגיבוי נכשל. יש לתקן כללים לא תקינים בלשונית %1$s, גם אם הם מושבתים.</string>
 
     <!--Hosts content-->
 
@@ -92,6 +130,8 @@
     <string name="notification_configuration_changed">התצורה שלך השתנתה. עליך להחיל אותה.</string>
     <string name="notification_configuration_changed_action">החל</string>
     <string name="notification_configuration_installing">מחיל תצורה חדשה…</string>
+    <string name="notification_configuration_applied">השינויים בהגנה הוחלו.</string>
+    <string name="sources_apply_installing">עדכון המקורות והחלת ההגנה…</string>
     <string name="notification_configuration_failed">החלת התצורה החדשה נכשלה.</string>
 
     <!--Apply and Revert Dialogs-->
@@ -171,10 +211,16 @@
 
 
     <!--Adware-->
-    <string name="adware_header">תוכנת פירסום</string>
-    <string name="adware_description">כאן תוכלו למצוא תוכנות פרסום מותקנות ויישומים שלא ניתן לחסום בהם על־ידי AdAway. אפליקציות אלה משתמשות למשל בהתראות דחיפה שצצות גם כאשר האפליקציה אינה פועלת וביכולתן אפילו לשנות את הצלצול שלכם. אמצעי הנגד היחידי הזמין הוא הסרת התקנה של יישומים אלה על־ידי לחיצה על רשימת הפריטים הללו.</string>
+    <string name="home_discover_cta">עיון ברשימות סינון</string>
+    <string name="adware_header">רכיבי פרסום</string>
+    <string name="adware_description">ביישומים האלה נמצאו רכיבים של ערכות פרסום. התאמה אינה מעידה בהכרח על יישום מזיק. לפני הסרת יישום, Android יבקש אישור.</string>
+    <string name="adware_signature_notice">הסריקה מתבססת על רשימה קבועה של רכיבי פרסום מוכרים ועלולה להחמיץ רכיבים חדשים. צוות הפיתוח בוחן את הרשימה לפני כל גרסה.</string>
     <string name="adware_scanning">סורק…</string>
-    <string name="adware_empty">לא נמצאו תוכנות פרסום!</string>
+    <string name="adware_empty">לא נמצאו רכיבים תואמים ביישומים הגלויים.</string>
+    <string name="adware_incomplete">לא ניתן היה לבדוק חלק מהיישומים. יש להקיש לניסיון חוזר.</string>
+    <string name="adware_scan_failed">סריקת היישומים נכשלה. יש להקיש לניסיון חוזר.</string>
+    <string name="pref_picker_unavailable">לא ניתן היה לפתוח את בורר הקבצים של Android. לא בוצעו שינויים.</string>
+    <string name="pref_notification_settings_unavailable">לא ניתן היה לפתוח את הגדרות ההתראות של Android.</string>
 
     <!--Other-->
 
@@ -240,7 +286,7 @@
     <string name="vpn_notification_stopped">נעצר</string>
     <string name="vpn_notification_title">חוסם פרסומות VPN %1$s</string>
     <string name="vpn_notification_action_pause">השהה</string>
-    <string name="vpn_notification_action_resume">קורות חיים</string>
+    <string name="vpn_notification_action_resume">חידוש ההגנה</string>
 
     <!-- Permission -->
     <string name="permission_group_api_label">הרשאות AdAway</string>

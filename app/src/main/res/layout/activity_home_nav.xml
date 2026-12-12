@@ -6,8 +6,8 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <!-- Fragment container: fills the area above the bottom nav bar. -->
-    <FrameLayout
+    <!-- Keep Material snackbars inside the tab viewport, above the navigation controls. -->
+    <androidx.coordinatorlayout.widget.CoordinatorLayout
         android:id="@+id/nav_fragment_container"
         android:layout_width="0dp"
         android:layout_height="0dp"

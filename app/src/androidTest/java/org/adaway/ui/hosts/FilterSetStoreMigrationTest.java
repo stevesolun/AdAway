@@ -100,6 +100,32 @@ public class FilterSetStoreMigrationTest {
     }
 
     @Test
+    public void recreatedLegacyNameDoesNotInheritOldDownloads() {
+        String name = "Work";
+        assertTrue(prefs.edit()
+                .putStringSet(LEGACY_NAMES, setOf(name))
+                .putStringSet(LEGACY_SET_PREFIX + name, setOf("https://old.example/list"))
+                .putInt(LEGACY_SCHEDULE_PREFIX + name, FilterSetStore.SCHEDULE_WEEKLY)
+                .putInt(LEGACY_HOUR_PREFIX + name, 10)
+                .putInt(LEGACY_MINUTE_PREFIX + name, 25)
+                .putInt(LEGACY_WEEKDAY_PREFIX + name, 3)
+                .putLong(LEGACY_LAST_RUN_PREFIX + name, 1234L)
+                .commit());
+        assertEquals(FilterSetStore.SCHEDULE_WEEKLY, FilterSetStore.getSchedule(context, name));
+        assertTrue(FilterSetStore.deleteSet(context, name));
+        assertTrue(FilterSetStore.getSetUrls(context, name).isEmpty());
+        assertEquals(FilterSetStore.SCHEDULE_OFF, FilterSetStore.getSchedule(context, name));
+        Set<String> fresh = setOf("https://new.example/list");
+        FilterSetStore.saveSet(context, name, fresh);
+        assertEquals(fresh, FilterSetStore.getSetUrls(context, name));
+        assertEquals(FilterSetStore.SCHEDULE_OFF, FilterSetStore.getSchedule(context, name));
+        assertEquals(3, FilterSetStore.getScheduleHour(context, name));
+        assertEquals(0, FilterSetStore.getScheduleMinute(context, name));
+        assertEquals(1, FilterSetStore.getScheduleWeekdayIso(context, name));
+        assertEquals(0L, FilterSetStore.getLastRun(context, name));
+    }
+
+    @Test
     public void newProfileWritesUseStableIdKeysOnly() {
         Set<String> urls = setOf("https://filters.example/travel.txt");
 

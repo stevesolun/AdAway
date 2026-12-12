@@ -135,10 +135,31 @@ public class VpnLifecycleInstrumentedTest {
                             .applyAfterBackgroundRefresh());
             VpnServiceControls.stop(this.context);
             waitUntilStopped();
+            assertResumeActionIfNotificationsAllowed();
             waitForLeakText(home, R.string.leak_status_mode_vpn_stopped);
             home.onActivity(activity -> assertFalse(
                     ((CompoundButton) activity.findViewById(R.id.protectionSwitch)).isChecked()));
         }
+    }
+
+    private void assertResumeActionIfNotificationsAllowed() {
+        NotificationManager manager = this.context.getSystemService(NotificationManager.class);
+        if (!manager.areNotificationsEnabled()) return;
+        var channel = manager.getNotificationChannel(NotificationHelper.VPN_SERVICE_NOTIFICATION_CHANNEL);
+        assertNotNull(channel);
+        if (channel.getImportance() == NotificationManager.IMPORTANCE_NONE) return;
+        long end = SystemClock.elapsedRealtime() + 5_000;
+        do {
+            for (StatusBarNotification item : manager.getActiveNotifications()) {
+                if (item.getId() != NotificationHelper.VPN_RESUME_SERVICE_NOTIFICATION_ID) continue;
+                Notification.Action[] actions = item.getNotification().actions;
+                if (actions != null && actions.length == 1 && actions[0].actionIntent != null
+                        && this.context.getString(R.string.vpn_notification_action_resume)
+                                .contentEquals(actions[0].title)) return;
+            }
+            SystemClock.sleep(100);
+        } while (SystemClock.elapsedRealtime() < end);
+        throw new AssertionError("A stopped VPN must offer Resume when notifications are allowed.");
     }
 
     private void waitForLeakText(ActivityScenario<HomeActivity> home, int expected) {
@@ -244,6 +265,7 @@ public class VpnLifecycleInstrumentedTest {
     }
 
     private void waitForForegroundTunnel(ActivityManager manager) throws Exception {
+        // ConnectivityService can publish the VPN after establish() has returned to the worker.
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(LIFECYCLE_TIMEOUT_MS);
         do {
             boolean foreground = manager.getRunningServices(Integer.MAX_VALUE).stream()
@@ -257,7 +279,9 @@ public class VpnLifecycleInstrumentedTest {
             }
             Thread.sleep(POLL_INTERVAL_MS);
         } while (System.nanoTime() < deadline);
-        throw new AssertionError("Framework start must establish a foreground VPN tunnel.");
+        throw new AssertionError("Timed out waiting for the foreground service, RUNNING, "
+                + "AdAway's VPN network and an up tun interface. Status: "
+                + PreferenceHelper.getVpnServiceStatus(this.context));
     }
 
     @Test
@@ -268,6 +292,8 @@ public class VpnLifecycleInstrumentedTest {
         Intent prepareIntent = android.net.VpnService.prepare(this.context);
         assumeTrue("Skipping full VPN lifecycle proof: AdAway VPN consent is not pre-granted.",
                 prepareIntent == null);
+        ActivityManager manager = this.context.getSystemService(ActivityManager.class);
+        assertNotNull(manager);
         this.originalMethod = PreferenceHelper.getAdBlockMethod(this.context);
         PreferenceHelper.setAbBlockMethod(this.context, VPN);
         this.heartbeatTouched = true;
@@ -277,11 +303,7 @@ public class VpnLifecycleInstrumentedTest {
         this.lifecycleStarted = true;
         assertTrue("VPN service start command must be accepted.",
                 VpnServiceControls.start(this.context));
-        waitUntilStatus(RUNNING, LIFECYCLE_TIMEOUT_MS);
-        assertTrue("RUNNING must mean Android reports AdAway's VPN network.",
-                VpnServiceControls.isTunnelEstablished(this.context));
-        assertNotNull("An established VPN should expose an up tun* interface.",
-                findUpTunnelInterface());
+        waitForForegroundTunnel(manager);
         assertTrue("Starting the VPN must schedule the heartbeat.",
                 waitForHeartbeatActive());
         assertTrue("Lifecycle logs must include a start signal.",
@@ -298,11 +320,7 @@ public class VpnLifecycleInstrumentedTest {
 
         assertTrue("VPN service resume command must be accepted.",
                 VpnServiceControls.start(this.context));
-        waitUntilStatus(RUNNING, LIFECYCLE_TIMEOUT_MS);
-        assertTrue("Resumed VPN must re-establish the tunnel.",
-                VpnServiceControls.isTunnelEstablished(this.context));
-        assertNotNull("A resumed VPN should expose an up tun* interface.",
-                findUpTunnelInterface());
+        waitForForegroundTunnel(manager);
     }
 
     private void waitUntilStopped() throws Exception {

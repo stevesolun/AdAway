@@ -393,7 +393,13 @@ jobs:
         with:
           generate_release_notes: false
           body: |
-            AdAway Android release artifact.
+            ${{ steps.release_tag.outputs.prerelease == 'true' && '**Android beta.** Physical-device verification is deferred. This is not a stable release.' || '**AdAway for Android**' }}
+
+            See [changes, testing and limitations](${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/CHANGELOG.md) for this version.
+            Publication checks verify the APK signer, signed update metadata,
+            checksums, SBOM and build provenance. These checks do not guarantee
+            device compatibility. Do not disable security protections if a
+            download or installation is blocked.
 
             License boundary: this app release remains GPLv3+. A permissive
             relicensing track is documented separately and is not part of this

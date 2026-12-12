@@ -10,7 +10,9 @@ import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
 import android.app.Instrumentation;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
+import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -119,6 +121,45 @@ public class PrefsBackupRestoreSafInstrumentedTest {
             clickAccessibilityText(this.context.getString(R.string.pref_restore));
 
             assertMonitorHit(monitor, "restore open-document SAF intent");
+        } finally {
+            this.instrumentation.removeMonitor(monitor);
+        }
+    }
+
+    @Test(timeout = 60_000)
+    public void missingCreateDocumentActivityLeavesBackupSettingsUsable() throws Exception {
+        assertPickerUnavailable(ACTION_CREATE_DOCUMENT, R.string.pref_backup, new ActivityNotFoundException());
+    }
+
+    @Test(timeout = 60_000)
+    public void blockedRestoreActivityLeavesBackupSettingsUsable() throws Exception {
+        assertPickerUnavailable(ACTION_OPEN_DOCUMENT, R.string.pref_restore, new SecurityException());
+    }
+
+    private void assertPickerUnavailable(String action, int label, RuntimeException failure) throws Exception {
+        Instrumentation.ActivityMonitor monitor = new Instrumentation.ActivityMonitor() {
+            @Override public Instrumentation.ActivityResult onStartActivity(Intent intent) {
+                if (action.equals(intent.getAction())) throw failure;
+                return null;
+            }
+        };
+        this.instrumentation.addMonitor(monitor);
+        try (ActivityScenario<PrefsActivity> screen = ActivityScenario.launch(
+                PrefsActivity.createBackupRestoreIntent(this.context))) {
+            clickAccessibilityText(this.context.getString(label));
+            waitForCondition("file picker failure feedback", () -> {
+                AccessibilityNodeInfo root = this.instrumentation.getUiAutomation().getRootInActiveWindow();
+                if (root == null) return false;
+                try {
+                    AccessibilityNodeInfo node = findText(root, this.context.getString(R.string.pref_picker_unavailable));
+                    if (node == null) return false;
+                    node.recycle();
+                    return true;
+                } finally {
+                    root.recycle();
+                }
+            });
+            screen.onActivity(activity -> assertFalse(activity.isFinishing()));
         } finally {
             this.instrumentation.removeMonitor(monitor);
         }

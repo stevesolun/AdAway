@@ -15,6 +15,7 @@ import android.content.Context;
 
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.adaway.AdAwayApplication;
 import org.adaway.db.AppDatabase;
@@ -28,6 +29,7 @@ import org.adaway.db.entity.RuleKind;
 import org.adaway.helper.PreferenceHelper;
 import org.adaway.model.adblocking.AdBlockMethod;
 import org.adaway.model.source.SiteCompatibilityAllowlist;
+import org.adaway.vpn.VpnSession;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -56,6 +58,7 @@ import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -97,6 +100,111 @@ public class DnsPacketProxyRuntimeTruthTest {
     public void tearDown() {
         cleanup();
         PreferenceHelper.setAbBlockMethod(application, originalMethod);
+    }
+
+    @Test
+    public void uninitializedProxyDoesNotForwardRequestsWithoutCheckingRules() throws Exception {
+        RecordingEventLoop loop = new RecordingEventLoop();
+        DnsPacketProxy proxy = DnsPacketTestFixtures.newFixedServerProxy(
+                loop, InetAddress.getByName("192.0.2.53"));
+
+        proxy.handleDnsRequest(buildDnsQueryPacket(childHost));
+
+        assertEquals(0, loop.forwardedPackets);
+        assertNull(loop.devicePacket);
+    }
+
+    @Test
+    public void legacyPrivateRedirectFailsLocallyWithoutForwarding() throws Exception {
+        insertHostListItem(redirectedHost, REDIRECTED, EXACT, "100.64.0.1");
+        hostEntryDao.sync();
+        application.invalidateVpnRulesCache();
+        RecordingEventLoop loop = new RecordingEventLoop();
+        DnsPacketProxy proxy = DnsPacketTestFixtures.newFixedServerProxy(
+                loop, InetAddress.getByName("192.0.2.53"));
+        proxy.initialize(application);
+        proxy.handleDnsRequest(buildDnsQueryPacket(redirectedHost));
+        assertEquals(0, loop.forwardedPackets);
+        assertNotNull(loop.devicePacket);
+        Message response = readDnsResponse(loop.devicePacket);
+        assertEquals(org.xbill.DNS.Rcode.SERVFAIL, response.getRcode());
+        assertEquals(0, response.getHeader().getCount(Section.ANSWER));
+    }
+
+    @Test
+    public void mixedTrafficKeepsDecisionsIsolatedAcrossWarmCacheHits() throws Exception {
+        insertHostListItem(suffixHost, BLOCKED, SUFFIX, null);
+        String allowed = "allowed." + suffixHost;
+        insertHostListItem(allowed, ALLOWED, EXACT, null);
+        insertHostListItem(redirectedHost, REDIRECTED, EXACT, "9.9.9.9");
+        hostEntryDao.sync();
+        application.invalidateVpnRulesCache();
+        RecordingEventLoop loop = new RecordingEventLoop();
+        DnsPacketProxy proxy = DnsPacketTestFixtures.newFixedServerProxy(
+                loop, InetAddress.getByName("192.0.2.53"));
+        proxy.initialize(application);
+        byte[][] packets = {
+                buildDnsQueryPacket(childHost),
+                buildDnsQueryPacket(allowed),
+                buildDnsQueryPacket(redirectedHost)
+        };
+        boolean measure = "true".equals(InstrumentationRegistry.getArguments()
+                .getString("adawayMeasureDns"));
+        int warmup = measure ? 3000 : 3;
+        long[] samples = new long[measure ? 12000 : 60];
+        for (int i = 0; i < warmup + samples.length; i++) {
+            int kind = i % packets.length;
+            loop.devicePacket = null;
+            loop.forwardedPacket = null;
+            long start = System.nanoTime();
+            proxy.handleDnsRequest(packets[kind]);
+            if (i >= warmup) samples[i - warmup] = System.nanoTime() - start;
+            if (kind == 1) {
+                assertNotNull(loop.forwardedPacket);
+                assertNull(loop.devicePacket);
+            } else {
+                assertNull(loop.forwardedPacket);
+                assertNotNull(loop.devicePacket);
+                Message response = readDnsResponse(loop.devicePacket);
+                assertEquals(kind == 0 ? 0 : 1, response.getHeader().getCount(Section.ANSWER));
+                assertEquals(kind == 0 ? 1 : 0, response.getHeader().getCount(Section.AUTHORITY));
+            }
+        }
+        if (measure) {
+            Arrays.sort(samples);
+            android.util.Log.i("AdAwayDnsTiming", "Warm proxy (ns), no network: n=" + samples.length
+                    + " p50=" + samples[samples.length / 2]
+                    + " p95=" + samples[samples.length * 95 / 100]
+                    + " p99=" + samples[samples.length * 99 / 100]);
+        }
+    }
+
+    @Test
+    public void sessionCountsOnlyBlockedRequestsNotRulesLookupsOrRedirects() throws Exception {
+        String allowedHost = "allowed." + suffixHost;
+        insertHostListItem(suffixHost, BLOCKED, SUFFIX, null);
+        insertHostListItem(allowedHost, ALLOWED, EXACT, null);
+        insertHostListItem(redirectedHost, REDIRECTED, EXACT, "93.184.216.34");
+        hostEntryDao.sync();
+        application.invalidateVpnRulesCache();
+        VpnSession session = new VpnSession();
+        RecordingEventLoop loop = new RecordingEventLoop();
+        DnsPacketProxy proxy = new DnsPacketProxy(loop,
+                new FixedDnsServerMapper(InetAddress.getByName("8.8.8.8")), session);
+        proxy.initialize(application);
+        proxy.handleDnsRequest(new byte[]{0, 1, 2});
+        assertEquals(0, loop.forwardedPackets);
+        proxy.handleDnsRequest(buildDnsQueryPacket(allowedHost));
+        assertEquals(1, loop.forwardedPackets);
+        assertNull(loop.devicePacket);
+        proxy.handleDnsRequest(buildDnsQueryPacket(redirectedHost));
+        assertEquals(1, loop.forwardedPackets);
+        assertNotNull(loop.devicePacket);
+        assertEquals(0L, session.getBlockedRequests());
+        proxy.handleDnsRequest(buildDnsQueryPacket(childHost));
+        assertBlockedResponse(loop.devicePacket);
+        proxy.handleDnsRequest(buildDnsQueryPacket(childHost));
+        assertEquals(2L, session.getBlockedRequests());
     }
 
     @Test
@@ -336,7 +444,7 @@ public class DnsPacketProxyRuntimeTruthTest {
         }
 
         @Override
-        Optional<InetAddress> getDnsServerFromFakeAddress(InetAddress fakeDnsAddress) {
+        public Optional<InetAddress> getDnsServerFromFakeAddress(InetAddress fakeDnsAddress) {
             return Optional.of(dnsServer);
         }
     }

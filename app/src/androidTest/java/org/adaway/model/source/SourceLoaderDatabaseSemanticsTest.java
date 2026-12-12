@@ -245,6 +245,29 @@ public class SourceLoaderDatabaseSemanticsTest {
     }
 
     @Test
+    public void browserScriptletsCannotBlockAnEntireSiteInAMixedList() {
+        int skipped = parseText("||tracker.example^\n"
+                + "video.example#%#//scriptlet('test')\n"
+                + "news.example#@%#//scriptlet('test')\n"
+                + "games.example#@?#.sponsored\n"
+                + "store.example#$?#.sponsored\n"
+                + "social.example#fragment\n"
+                + "plain.example# note\n"
+                + "address=/dns.example/# # note\n"
+                + "0.0.0.0 hosts.example#comment\n");
+        for (String host : new String[]{"video.example", "news.example", "games.example",
+                "store.example", "social.example"}) {
+            assertMissingHost(host);
+        }
+        assertEquals(5, skipped);
+        assertHostRow("tracker.example", SUFFIX.getValue());
+        assertHostRow("plain.example", EXACT.getValue());
+        assertHostRow("dns.example", SUFFIX.getValue());
+        assertHostRow("hosts.example", EXACT.getValue());
+        assertEquals(4, hostListItemDao.countSourceHostsForGeneration(SOURCE_ID, GENERATION));
+    }
+
+    @Test
     public void allowModePersistsOnlyRepresentableRulesInMixedInput() {
         source.setAllowEnabled(true);
         database.hostsSourceDao().update(source);
@@ -256,6 +279,8 @@ public class SourceLoaderDatabaseSemanticsTest {
                 + "exception.example#@#.badge\n"
                 + "*.procedure.example#?#.badge\n"
                 + "extended.example#@?#.badge\n"
+                + "video.example ##.badge\n"
+                + "*.site.example#%#//scriptlet('test')\n"
                 + "||conditional.example^$third-party\n"
                 + "@@||restricted.example^$document\n");
 
@@ -264,10 +289,10 @@ public class SourceLoaderDatabaseSemanticsTest {
         assertAllowRow("suffix.example", SUFFIX.getValue());
         assertAllowRow("dns.example", SUFFIX.getValue());
         for (String host : new String[]{"cosmetic.example", "exception.example", "*.procedure.example",
-                "extended.example", "conditional.example", "restricted.example"}) {
+                "extended.example", "video.example", "*.site.example", "conditional.example", "restricted.example"}) {
             assertMissingHost(host);
         }
-        assertEquals(6, skipped);
+        assertEquals(8, skipped);
         assertEquals(4, hostListItemDao.countSourceHostsForGeneration(SOURCE_ID, GENERATION));
     }
 
@@ -340,6 +365,32 @@ public class SourceLoaderDatabaseSemanticsTest {
         assertTrue(database.hostEntryDao().isAllowedByActiveRule("retained.example"));
         assertFalse(database.hostEntryDao().isAllowedByActiveRule("rejected.example"));
         assertMissingHost("rejected.example");
+    }
+
+    @Test
+    public void scriptletOnlyRevisionCannotReplaceGoodRules() {
+        assertEquals(0, parseText("retained.example\n"));
+        SupportSQLiteDatabase db = database.getOpenHelper().getWritableDatabase();
+        db.execSQL("UPDATE hosts_meta SET active_generation = ? WHERE id = 0",
+                new Object[]{GENERATION});
+        int next = GENERATION + 1;
+        for (boolean allow : new boolean[]{false, true}) {
+            source.setAllowEnabled(allow);
+            database.hostsSourceDao().update(source);
+            for (String text : new String[]{"video.example#%#//scriptlet('test')\n",
+                    "video.example ## .advertising\n", "#%# //scriptlet('test')\n",
+                    "#%#//scriptlet('test')\n"}) {
+                IllegalStateException failure = assertThrows(IllegalStateException.class, () ->
+                        new SourceLoader(source, next).parse(new BufferedReader(new StringReader(text)),
+                                hostListItemDao, db, null, null));
+                assertEquals("Hosts source contains no supported rules", failure.getMessage());
+                assertEquals(0, hostListItemDao.countSourceHostsForGeneration(SOURCE_ID, next));
+                assertEquals(0L, scalarLong("SELECT COUNT(*) FROM root_host_entries_stage " +
+                        "WHERE source_id = ? AND generation = ?", SOURCE_ID, next));
+                assertEquals(GENERATION, database.hostEntryDao().getActiveGeneration());
+                assertHostRow("retained.example", EXACT.getValue());
+            }
+        }
     }
 
     @Test
@@ -418,7 +469,10 @@ public class SourceLoaderDatabaseSemanticsTest {
     public void redirectAliasesPreservePublicAddressAndRejectPrivateAddresses() {
         source.setRedirectEnabled(true);
         database.hostsSourceDao().update(source);
-        assertEquals(1, parseText("9.9.9.9 one.example two.example # comment.example\n"
+        assertEquals(5, parseText("9.9.9.9 one.example *.wild.example two.example # comment.example\n"
+                + "fdab::1 private-v6.example\n"
+                + "100.64.0.14 shared-v4.example\n"
+                + "64:ff9b::c0a8:101 private-translated.example\n"
                 + "192.168.1.1 private-one.example private-two.example\n"));
 
         for (String host : new String[]{"one.example", "two.example"}) {
@@ -427,6 +481,10 @@ public class SourceLoaderDatabaseSemanticsTest {
                             + "AND source_id = ? AND generation = ?",
                     host, REDIRECTED.getValue(), "9.9.9.9", SOURCE_ID, GENERATION));
         }
+        assertMissingHost("private-v6.example");
+        assertMissingHost("*.wild.example");
+        assertMissingHost("private-translated.example");
+        assertMissingHost("shared-v4.example");
         assertMissingHost("private-one.example");
         assertMissingHost("private-two.example");
         assertMissingHost("comment.example");

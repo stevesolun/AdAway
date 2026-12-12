@@ -33,6 +33,7 @@ import org.adaway.model.source.FilterListCatalog;
 import org.adaway.model.source.SourceModel;
 import org.adaway.model.source.SourceOperationCoordinator;
 import org.adaway.model.source.SourceUpdateService;
+import org.adaway.testing.DiscoverDirectoryFixture;
 import org.adaway.testing.InstrumentedTestState;
 import org.adaway.testing.UiEvidence;
 import org.adaway.ui.home.HomeActivity;
@@ -72,6 +73,8 @@ public class DiscoverQuickPresetInstrumentedTest {
     public void setUp() throws Exception {
         context = ApplicationProvider.getApplicationContext();
         InstrumentedTestState.resetForPassiveRootUi(context, "set up quick preset");
+        // The embedded directory can otherwise finish a network refresh in the next test.
+        DiscoverDirectoryFixture.seed(context);
         clearProfiles();
         database = AppDatabase.getInstance(context);
         drainDiskIo();
@@ -110,6 +113,8 @@ public class DiscoverQuickPresetInstrumentedTest {
                 hostsSourceDao.deleteAll();
             }
             clearProfiles();
+            assertTrue(context.getSharedPreferences("filterlists_cache", Context.MODE_PRIVATE)
+                    .edit().clear().commit());
             InstrumentedTestState.resetForPassiveRootUi(context, "tear down quick preset");
         }
     }
@@ -242,12 +247,19 @@ public class DiscoverQuickPresetInstrumentedTest {
             boolean[] found = {false};
             scenario.onActivity(activity -> {
                 TextView message = activity.findViewById(com.google.android.material.R.id.snackbar_text);
-                found[0] = message != null && message.isShown() && expected.contentEquals(message.getText());
+                if (message == null || !message.isShown() || !expected.contentEquals(message.getText())) {
+                    return;
+                }
+                Rect notice = new Rect();
+                Rect navigation = new Rect();
+                View bar = activity.findViewById(R.id.bottom_navigation);
+                found[0] = message.getGlobalVisibleRect(notice) && bar.getGlobalVisibleRect(navigation)
+                        && notice.bottom <= navigation.top;
             });
             if (found[0]) return;
             SystemClock.sleep(30);
         }
-        throw new AssertionError("Did not see preset feedback: " + expected);
+        throw new AssertionError("Did not see preset feedback above navigation: " + expected);
     }
 
     private String addUnrelatedSource() {
@@ -272,11 +284,24 @@ public class DiscoverQuickPresetInstrumentedTest {
     private void tapPreset(ActivityScenario<HomeActivity> scenario, int id) {
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();
         Rect target = new Rect();
-        scenario.onActivity(activity -> {
-            View chip = activity.findViewById(id);
-            assertNotNull(chip);
-            assertTrue("Preset chip must be on screen", chip.getGlobalVisibleRect(target));
-        });
+        long deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(TIMEOUT_SECONDS);
+        do {
+            scenario.onActivity(activity -> {
+                View chip = activity.findViewById(id);
+                if (!activity.hasWindowFocus() || chip == null || !chip.isShown()
+                        || !chip.isEnabled() || !chip.getGlobalVisibleRect(target)) {
+                    target.setEmpty();
+                    return;
+                }
+                // Visible bounds are root-relative; injected touch coordinates are screen-relative.
+                int[] origin = new int[2];
+                chip.getRootView().getLocationOnScreen(origin);
+                target.offset(origin[0], origin[1]);
+            });
+            if (!target.isEmpty()) break;
+            SystemClock.sleep(30);
+        } while (SystemClock.elapsedRealtime() < deadline);
+        assertFalse("Preset chip must be in a focused window", target.isEmpty());
         long down = SystemClock.uptimeMillis();
         for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
             MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,

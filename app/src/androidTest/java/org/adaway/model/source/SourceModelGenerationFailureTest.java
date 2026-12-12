@@ -220,6 +220,10 @@ public class SourceModelGenerationFailureTest {
     @Test
     public void fullUpdate_allSourcesFail_abortsBeforeActivatingStagingGeneration()
             throws Exception {
+        writableDb().execSQL("CREATE TABLE carried_rows (source_id INTEGER)");
+        writableDb().execSQL("CREATE TRIGGER audit_carry AFTER INSERT ON hosts_lists "
+                + "WHEN NEW.generation = " + STAGING_GENERATION + " BEGIN "
+                + "INSERT INTO carried_rows VALUES (NEW.source_id); END");
         try {
             sourceModel.checkAndRetrieveHostsSources();
             HostsSource source = hostsSourceDao.getById(TEST_SOURCE_ID).orElse(null);
@@ -234,6 +238,12 @@ public class SourceModelGenerationFailureTest {
             assertEquals(DOWNLOAD_FAILED, expected.getError());
         }
 
+        try (Cursor cursor = writableDb().query("SELECT COUNT(*) FROM carried_rows")) {
+            assertTrue(cursor.moveToFirst());
+            assertEquals("An all-failed update must not copy active rows just to discard them",
+                    0, cursor.getInt(0));
+        }
+        assertNotNull(hostsSourceDao.getById(TEST_SOURCE_ID).orElseThrow().getLastDownloadError());
         assertEquals(ACTIVE_GENERATION, getActiveGeneration());
         assertEquals(1, countRows(TEST_SOURCE_ID, ACTIVE_GENERATION));
         assertEquals(0, countRows(TEST_SOURCE_ID, STAGING_GENERATION));
@@ -354,6 +364,7 @@ public class SourceModelGenerationFailureTest {
         assertEquals(newLocal, source.getLocalModificationDate());
         assertEquals(newOnline, source.getOnlineModificationDate());
         assertEquals(1, source.getSize());
+        assertEquals(3, source.getSkippedCount());
     }
 
     @Test
@@ -364,6 +375,7 @@ public class SourceModelGenerationFailureTest {
         hostsSourceDao.updateModificationDates(TEST_SOURCE_ID, oldLocal, oldOnline);
         hostsSourceDao.updateEntityTag(TEST_SOURCE_ID, "old-etag");
         hostsSourceDao.updateSizeForGeneration(TEST_SOURCE_ID, ACTIVE_GENERATION);
+        hostsSourceDao.applySourceSelection(TEST_SOURCE_ID, false);
         Object disabledUpdate = newDisabledTargetedUpdate();
 
         writableDb().execSQL("CREATE TRIGGER abort_targeted_disabled_rebuild " +
@@ -488,10 +500,11 @@ public class SourceModelGenerationFailureTest {
     private void invokeGenerationFinalizer(List<?> sourceCommits) throws Exception {
         Method finalizer = SourceModel.class.getDeclaredMethod(
                 "finalizeActivatedGeneration",
-                int.class, List.class, List.class, List.class);
+                int.class, List.class, List.class, List.class, String.class);
         finalizer.setAccessible(true);
         finalizer.invoke(sourceModel, STAGING_GENERATION,
-                Collections.emptyList(), sourceCommits, Collections.emptyList());
+                Collections.emptyList(), sourceCommits, Collections.emptyList(),
+                SourceApplyState.fingerprint(hostsSourceDao.getAll()));
     }
 
     private void invokeTargetedFinalizer(List<?> targetedUpdates) throws Exception {
@@ -507,10 +520,10 @@ public class SourceModelGenerationFailureTest {
         Class<?> commitClass = Class.forName(SourceModel.class.getName() + "$SourceCommit");
         Method changed = commitClass.getDeclaredMethod(
                 "changed", int.class, String.class, ZonedDateTime.class,
-                ZonedDateTime.class, int.class);
+                ZonedDateTime.class, int.class, int.class);
         changed.setAccessible(true);
         return changed.invoke(null, TEST_SOURCE_ID, entityTag, localModificationDate,
-                onlineModificationDate, STAGING_GENERATION);
+                onlineModificationDate, STAGING_GENERATION, 3);
     }
 
     private Object newUnchangedSourceCommit(
@@ -527,16 +540,16 @@ public class SourceModelGenerationFailureTest {
 
     private Object newDisabledTargetedUpdate() throws Exception {
         Class<?> updateClass = Class.forName(SourceModel.class.getName() + "$TargetedSourceUpdate");
-        Method disabled = updateClass.getDeclaredMethod("disabled", int.class);
+        Method disabled = updateClass.getDeclaredMethod("disabled", HostsSource.class);
         disabled.setAccessible(true);
-        return disabled.invoke(null, TEST_SOURCE_ID);
+        return disabled.invoke(null, hostsSourceDao.getById(TEST_SOURCE_ID).orElseThrow());
     }
 
     private Object newMetadataOnlyTargetedUpdate(Object sourceCommit) throws Exception {
         Class<?> commitClass = Class.forName(SourceModel.class.getName() + "$SourceCommit");
         Class<?> updateClass = Class.forName(SourceModel.class.getName() + "$TargetedSourceUpdate");
-        Method metadataOnly = updateClass.getDeclaredMethod("metadataOnly", commitClass);
+        Method metadataOnly = updateClass.getDeclaredMethod("metadataOnly", HostsSource.class, commitClass);
         metadataOnly.setAccessible(true);
-        return metadataOnly.invoke(null, sourceCommit);
+        return metadataOnly.invoke(null, hostsSourceDao.getById(TEST_SOURCE_ID).orElseThrow(), sourceCommit);
     }
 }

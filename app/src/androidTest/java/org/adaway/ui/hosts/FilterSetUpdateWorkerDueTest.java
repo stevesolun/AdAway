@@ -22,6 +22,7 @@ import org.adaway.db.entity.HostsSource;
 import org.adaway.helper.PreferenceHelper;
 import org.adaway.model.adblocking.AdBlockMethod;
 import org.adaway.model.error.HostErrorException;
+import org.adaway.model.source.SourceApplyState;
 import org.adaway.model.source.SourceModel;
 import org.adaway.model.vpn.VpnModel;
 import org.adaway.testing.InstrumentedTestState;
@@ -36,6 +37,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -107,6 +109,184 @@ public class FilterSetUpdateWorkerDueTest {
         String id = FilterSetStore.getSetIdForDisplayName(app, name);
         assertNotNull(id);
         return id;
+    }
+
+    @Test
+    public void sameIdReplacementBeforeScopedRetrievalCannotInheritTheScheduledDownload() throws Exception {
+        String lastRun = "last_run_url_" + ENABLED;
+        assertTrue(urls.edit()
+                .putInt("schedule_url_" + ENABLED, FilterSetStore.SCHEDULE_DAILY)
+                .putLong(lastRun, OVERDUE).commit());
+        sources.set(app, new SourceModel(app) {
+            @Override public void setSchedulerTaskName(String name) {
+                // Simulate the editor winning after due URLs were captured. This is the
+                // first model callback inside the lease, before the worker rechecks Room.
+                HostsSource source = dao.getById(enabledId).orElseThrow();
+                source.setUrl(OTHER);
+                dao.update(source);
+            }
+
+            @Override public void retrieveHostsSources(List<Integer> ids) {
+                throw new AssertionError("Must not retrieve replacement by stale ID: " + ids);
+            }
+        });
+        forbidRefresh();
+        try {
+            assertEquals(Result.retry(), worker(app).doWork());
+            assertEquals(OTHER, dao.getById(enabledId).orElseThrow().getUrl());
+            assertEquals(OVERDUE, FilterSetStore.getLastRun(app, SET));
+            assertEquals(OVERDUE, urls.getLong(lastRun, -1));
+            assertFalse(app.getSourceOperations().isBusy());
+        } finally {
+            HostsSource source = dao.getById(enabledId).orElseThrow();
+            source.setUrl(ENABLED);
+            dao.update(source);
+        }
+    }
+
+    @Test
+    public void dueSetWithNoEnabledTargetsDoesNotApplyOrAdvanceClock() throws Exception {
+        dao.applySourceSelection(enabledId, false);
+        forbidRefresh();
+        assertEquals(Result.success(), worker(app).doWork());
+        assertEquals(OVERDUE, FilterSetStore.getLastRun(app, SET));
+    }
+
+    @Test
+    public void unrelatedDownloadCannotCreditDisabledOrMissingSets() throws Exception {
+        createDueSet("Disabled only", DISABLED);
+        assertFalse(dao.getByUrl(OTHER).isPresent());
+        createDueSet("Missing only", OTHER);
+        withHeldRetrieval(() -> {});
+        assertEquals(OVERDUE, FilterSetStore.getLastRun(app, "Disabled only"));
+        assertEquals(OVERDUE, FilterSetStore.getLastRun(app, "Missing only"));
+    }
+
+    @Test
+    public void partialDownloadDoesNotCreditDisabledTarget() throws Exception {
+        checkPartialDownload(false, () -> dao.applySourceSelection(enabledId, false));
+    }
+
+    @Test
+    public void partialDownloadDoesNotCreditDeletedTarget() throws Exception {
+        checkPartialDownload(false, () -> dao.delete(dao.getById(enabledId).orElseThrow()));
+    }
+
+    @Test
+    public void globalDownloadDoesNotCreditReplacedTarget() throws Exception {
+        checkPartialDownload(true, () -> {
+            HostsSource source = dao.getById(enabledId).orElseThrow();
+            source.setUrl(ENABLED + "&replacement");
+            dao.update(source);
+        });
+    }
+
+    @Test
+    public void globalDownloadDoesNotCreditFailedTarget() throws Exception {
+        checkPartialDownload(true, () -> dao.updateDownloadError(enabledId, "fixture download failed"));
+    }
+
+    private void checkPartialDownload(boolean global, Runnable changeTarget) throws Exception {
+        assertFalse(dao.getByUrl(OTHER).isPresent());
+        seed(dao, OTHER, true);
+        int controlId = dao.getByUrl(OTHER).orElseThrow().getId();
+        try {
+            createDueSet(CONTROL, OTHER);
+            FilterSetStore.saveSet(app, SET, Set.of(ENABLED, OTHER));
+            assertTrue(urls.edit()
+                    .putInt("schedule_url_" + ENABLED, FilterSetStore.SCHEDULE_DAILY)
+                    .putLong("last_run_url_" + ENABLED, OVERDUE)
+                    .putInt("schedule_url_" + OTHER, FilterSetStore.SCHEDULE_DAILY)
+                    .putLong("last_run_url_" + OTHER, OVERDUE).commit());
+            if (global) {
+                FilterSetStore.setGlobalSchedule(app, FilterSetStore.SCHEDULE_DAILY, 1, 0, 0);
+                FilterSetStore.setGlobalLastRun(app, OVERDUE);
+            }
+            sources.set(app, new SourceModel(app) {
+                @Override public boolean checkAndRetrieveHostsSources() {
+                    assertTrue(global);
+                    changeTarget.run();
+                    return true;
+                }
+
+                @Override public void retrieveHostsSources(List<Integer> ids) throws HostErrorException {
+                    assertFalse(global);
+                    assertEquals(2, ids.size());
+                    assertTrue(ids.containsAll(Set.of(enabledId, controlId)));
+                    // The real importer skips the stale row and returns normally for the control.
+                    changeTarget.run();
+                    super.retrieveHostsSources(ids);
+                }
+            });
+            int[] refreshes = {0};
+            blocker.set(app, new VpnModel(app) {
+                @Override public boolean applyAfterBackgroundRefresh() {
+                    refreshes[0]++;
+                    return true;
+                }
+            });
+
+            assertEquals(Result.success(), worker(app).doWork());
+            assertEquals(1, refreshes[0]);
+            assertEquals(OVERDUE, urls.getLong("last_run_url_" + ENABLED, -1));
+            assertEquals(OVERDUE, FilterSetStore.getLastRun(app, SET));
+            long completed = FilterSetStore.getLastRun(app, CONTROL);
+            assertTrue(completed > OVERDUE);
+            assertEquals(completed, urls.getLong("last_run_url_" + OTHER, -1));
+            if (global) assertEquals(completed, FilterSetStore.getGlobalLastRun(app));
+            else assertEquals(2, dao.getById(controlId).orElseThrow().getSize());
+            assertFalse(app.getSourceOperations().isBusy());
+        } finally {
+            dao.getById(controlId).ifPresent(dao::delete);
+            dao.getById(enabledId).ifPresent(dao::delete);
+        }
+    }
+
+    @Test
+    public void lastTargetDisabledAtRetrievalCannotApplyOrAdvanceClock() throws Exception {
+        checkSkippedBatch(false);
+    }
+
+    @Test
+    public void reenabledTargetCannotTurnSkippedBatchIntoSuccessfulRefresh() throws Exception {
+        checkSkippedBatch(true);
+    }
+
+    private void checkSkippedBatch(boolean reenable) throws Exception {
+        int[] calls = {0};
+        sources.set(app, new SourceModel(app) {
+            @Override public void retrieveHostsSources(List<Integer> ids) throws HostErrorException {
+                calls[0]++;
+                assertEquals(Collections.singletonList(enabledId), ids);
+                dao.applySourceSelection(enabledId, false);
+                super.retrieveHostsSources(ids);
+                if (reenable) {
+                    var pending = app.getPendingSourceApply();
+                    pending.beginSelection(new SourceApplyState(), false);
+                    try {
+                        dao.applySourceSelection(enabledId, true);
+                    } finally {
+                        pending.finishSelection(SourceApplyState.fingerprint(dao.getAll()));
+                    }
+                }
+            }
+        });
+        forbidRefresh();
+        assertEquals(Result.retry(), worker(app).doWork());
+        assertEquals(1, calls[0]);
+        HostsSource source = dao.getById(enabledId).orElseThrow();
+        assertEquals(reenable, source.isEnabled());
+        assertNull(source.getLocalModificationDate());
+        assertEquals(OVERDUE, FilterSetStore.getLastRun(app, SET));
+        assertFalse(app.getSourceOperations().isBusy());
+    }
+
+    private void forbidRefresh() throws Exception {
+        blocker.set(app, new VpnModel(app) {
+            @Override public boolean applyAfterBackgroundRefresh() {
+                throw new AssertionError("Stale work must not apply protection");
+            }
+        });
     }
 
     @Test

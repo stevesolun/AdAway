@@ -129,7 +129,7 @@ public class UpdateStatusLayoutInstrumentedTest {
     private void assertInstallStates(float fontScale) throws Exception {
         try (ActivityScenario<UpdateActivity> scenario = ActivityScenario.launch(UpdateActivity.class)) {
             scenario.onActivity(activity -> configureContent(activity, fontScale));
-            // values() includes IDLE, all seven retry phases, and all three active phases.
+            // Exercise every retry and active phase, including a denied settings return.
             for (InstallState state : InstallState.values()) {
                 publishState(state);
                 scenario.onActivity(activity -> assertInstallState(activity, state, fontScale));
@@ -143,6 +143,9 @@ public class UpdateStatusLayoutInstrumentedTest {
         try (ActivityScenario<UpdateActivity> scenario = ActivityScenario.launch(UpdateActivity.class)) {
             scenario.onActivity(activity -> configureContent(activity, fontScale));
             publishState(InstallState.DOWNLOADING);
+            Field active = UpdateModel.class.getDeclaredField("activeDownloadId");
+            active.setAccessible(true);
+            active.setLong(model, DOWNLOAD_ID);
             for (long downloaded : new long[]{0L, 524288L, 1048576L}) {
                 PendingDownloadStatus status = new PendingDownloadStatus(downloaded, 1048576L);
                 scenario.onActivity(activity -> {

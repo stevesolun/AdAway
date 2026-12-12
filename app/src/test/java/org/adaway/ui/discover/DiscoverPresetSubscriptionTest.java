@@ -17,29 +17,31 @@ public class DiscoverPresetSubscriptionTest {
     public void quickPresetQueuesImmediateUpdateAndReenablesExistingSources()
             throws Exception {
         String source = readRepoFile(
-                "app/src/main/java/org/adaway/ui/discover/DiscoverFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/discover/DiscoverFragment.kt");
 
         assertTrue("Preset subscription must enqueue the same update/apply worker as other flows.",
                 source.contains("SourceUpdateService.enqueueUpdateNow(appContext)"));
-        assertTrue("Existing disabled preset sources must be re-enabled.",
-                source.contains("sourceDao.setSourceEnabled(source.getId(), true)"));
-        assertTrue("Existing source rows must be re-enabled with their source.",
-                source.contains("sourceDao.setSourceItemsEnabled(source.getId(), true)"));
+        int commit = source.indexOf("sourceDao.applySourceSelection(source.id, true)");
+        assertTrue("The source and its rule rows must be enabled in one selection transaction.", commit >= 0);
+        assertTrue("VPN lookups must see the committed selection even while the download is waiting.",
+                source.indexOf("invalidateVpnRulesCache()", commit) > commit &&
+                        source.indexOf("invalidateVpnRulesCache()", commit) <
+                                source.indexOf("SourceUpdateService.enqueueUpdateNow(appContext)"));
         assertTrue("Never-fetched preset sources must trigger an update.",
-                source.contains("source.getLocalModificationDate() == null"));
+                source.contains("source.localModificationDate == null"));
         assertTrue("Previously failed preset sources must trigger an update.",
-                source.contains("source.getLastDownloadError() != null"));
+                source.contains("source.lastDownloadError != null"));
     }
 
     @Test
     public void quickPresetPersistsDurableActiveProfile()
             throws Exception {
         String source = readRepoFile(
-                "app/src/main/java/org/adaway/ui/discover/DiscoverFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/discover/DiscoverFragment.kt");
         String layout = readRepoFile(
                 "app/src/main/res/layout/fragment_discover.xml");
         String store = readRepoFile(
-                "app/src/main/java/org/adaway/ui/hosts/FilterSetStore.java");
+                "app/src/main/kotlin/org/adaway/ui/hosts/FilterSetStore.kt");
 
         assertTrue("Quick preset application must save every preset URL into profile storage.",
                 source.contains("profileUrls.add(entry.url)"));
@@ -69,7 +71,7 @@ public class DiscoverPresetSubscriptionTest {
         assertTrue("Discover must reconcile exact saved-profile matches before rendering status.",
                 source.contains("FilterSetStore.reconcileActiveProfile(appContext, enabledUrls)"));
         assertTrue("Discover must refresh profile status after preset application.",
-                source.contains("updateProfileStatus();"));
+                source.contains("updateProfileStatus()"));
         assertTrue("Discover profile status must distinguish extended customizations.",
                 source.contains("R.string.filter_profile_status_extended"));
     }
@@ -105,7 +107,7 @@ public class DiscoverPresetSubscriptionTest {
     public void quickPresetSnackbarUsesResourcesInsteadOfRawEnglish()
             throws Exception {
         String source = readRepoFile(
-                "app/src/main/java/org/adaway/ui/discover/DiscoverFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/discover/DiscoverFragment.kt");
 
         assertTrue(source.contains("R.plurals.filter_preset_added_updating"));
         assertTrue(source.contains("R.plurals.filter_preset_existing_updating"));
@@ -120,7 +122,7 @@ public class DiscoverPresetSubscriptionTest {
     public void catalogAddSelectedSnackbarUsesPluralResource()
             throws Exception {
         String source = readRepoFile(
-                "app/src/main/java/org/adaway/ui/discover/DiscoverCatalogFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/discover/DiscoverCatalogFragment.kt");
 
         assertTrue(source.contains("R.plurals.filter_added_success_count"));
         assertTrue(source.contains("R.string.filter_preset_already_subscribed"));
@@ -132,7 +134,7 @@ public class DiscoverPresetSubscriptionTest {
     public void catalogPresetSelectionPersistsFullProfileAndManualSelectionBecomesCustom()
             throws Exception {
         String source = readRepoFile(
-                "app/src/main/java/org/adaway/ui/discover/DiscoverCatalogFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/discover/DiscoverCatalogFragment.kt");
 
         assertTrue("Catalog preset chips must remember which profile is being selected.",
                 source.contains("selectedPresetProfile = FilterSetStore.normalizePresetProfile(preset)"));
@@ -151,10 +153,9 @@ public class DiscoverPresetSubscriptionTest {
     public void sourceManualToggleAndSavedSetReconcileActiveProfile()
             throws Exception {
         String source = readRepoFile(
-                "app/src/main/java/org/adaway/ui/hosts/HostsSourcesFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/hosts/HostsSourcesFragment.kt");
 
-        String save = source.substring(source.indexOf("private void saveFilterSet("),
-                source.indexOf("private void promptApplyFilterSet("));
+        String save = section(source, "private fun saveFilterSet(", "private fun promptApplyFilterSet(");
         int custom = save.indexOf("FilterSetStore.saveCustomProfile(appCtx, enabledUrls)");
         int named = save.indexOf("FilterSetStore.saveSet(appCtx, name, enabledUrls)");
         assertTrue("Saving a named set must snapshot committed selections and make that set active.",
@@ -162,7 +163,7 @@ public class DiscoverPresetSubscriptionTest {
                         && named >= 0 && save.indexOf("FilterSetStore.setActiveProfile(appCtx, name)") > named);
         int namedBranch = save.indexOf("} else {", custom);
         assertTrue("Saving a named set must not overwrite the custom profile first.",
-                save.contains("if (FilterSetStore.PROFILE_CUSTOM.equals(name))")
+                save.contains("if (FilterSetStore.PROFILE_CUSTOM == name)")
                         && custom >= 0 && namedBranch > custom && named > namedBranch);
         assertTrue("Saving a named set must reject reserved or duplicate display names.",
                 source.contains("FilterSetStore.validateSetName(") &&
@@ -170,16 +171,16 @@ public class DiscoverPresetSubscriptionTest {
                         source.contains("R.string.filter_set_name_duplicate"));
         assertTrue("Save dialog validation must stay inline and keep the dialog open.",
                 source.contains(".create()") &&
-                        source.contains("dialog.setOnShowListener(") &&
-                        source.contains("layout.setError(") &&
+                        source.contains("dialog.setOnShowListener {") &&
+                        source.contains("layout.error = getString(error)") &&
                         source.contains("FilterSetStore.validateSetName(") &&
                         source.contains("dialog.dismiss()"));
         assertTrue("Empty names must show an inline validation error.",
                 source.contains("R.string.filter_set_name_empty"));
         assertTrue("Applying any saved set must record it as the active profile.",
-                source.contains("FilterSetStore.setActiveProfile(appCtx, name)"));
+                source.contains("FilterSetStore.activateCommittedProfile(appCtx, confirmedId, enabledUrls)"));
         String model = readRepoFile(
-                "app/src/main/java/org/adaway/ui/hosts/HostsSourcesViewModel.java");
+                "app/src/main/kotlin/org/adaway/ui/hosts/HostsSourcesViewModel.kt");
         assertTrue("Manual source toggles must mark the active profile custom after saving.",
                 model.indexOf("hostsSourceDao.applyGroupSelection(ids, enabled)") >= 0
                         && model.indexOf("FilterSetStore.markCustomProfile(getApplication())")
@@ -189,8 +190,9 @@ public class DiscoverPresetSubscriptionTest {
                         source.contains("filter_set_schedule_current_selection_saved_name") &&
                         source.contains("FilterSetStore.validateSetName(candidate, names)"));
         assertFalse("The visible Current selection placeholder must not be persisted as a saved set.",
-                source.contains("String name = getString(R.string.filter_set_schedule_current_selection);\n"
-                        + "                        saveFilterSet(name);"));
+                source.replaceAll("\\s+", " ").contains("val name = getString("
+                        + "R.string.filter_set_schedule_current_selection) saveFilterSet(name)")
+                        || source.contains("saveFilterSet(getString(R.string.filter_set_schedule_current_selection))"));
         assertTrue("Applying a saved set must preview impact before mutating sources.",
                 source.contains("previewApplyFilterSet(arr[which])") &&
                         source.contains("showApplyFilterSetConfirmation(") &&
@@ -216,16 +218,21 @@ public class DiscoverPresetSubscriptionTest {
                         source.contains("filter_set_apply_set_active_button"));
         assertTrue("The confirmed apply must use the previewed URL set, not re-read profile data.",
                 source.contains("applyFilterSet(name, targetUrls)") &&
-                        source.contains("private void applyFilterSet(@NonNull String name,") &&
-                        source.contains("@NonNull Set<String> enabledUrls)"));
+                        source.contains("private fun applyFilterSet(name: String, enabledUrls: Set<String>)") &&
+                        source.contains("applyConfirmedFilterSet(name, enabledUrls, id, diff, false)"));
         assertTrue("Confirmed saved-set apply must read a fresh source snapshot from the DAO.",
                 source.contains("dao.applySourceSelections(enabledUrls)"));
 
         String dao = readRepoFile(
-                "app/src/main/java/org/adaway/db/dao/HostsSourceDao.java");
-        assertTrue("Confirmed saved-set apply must update all source rows in one transaction.",
-                dao.contains("@Transaction") &&
-                        dao.contains("default void applySourceSelections("));
+                "app/src/main/kotlin/org/adaway/db/dao/HostsSourceDao.kt");
+        String transaction = section(dao.replaceAll("\\s+", " "),
+                "@Transaction fun applySourceSelections(enabledUrls: Set<String>)", "private fun changeSelectedSource");
+        assertTrue("Apply all rows in one transaction and publish aggregate counts once after the loop.",
+                transaction.contains("for (source in getAll())")
+                        && transaction.contains("changeSelectedSource(source.id, shouldEnable)")
+                        && transaction.contains("} if (changed) invalidateRootExportForSelection()")
+                        && transaction.indexOf("invalidateRootExportForSelection()")
+                        == transaction.lastIndexOf("invalidateRootExportForSelection()"));
 
         String strings = readRepoFile("app/src/main/res/values/strings.xml");
         assertTrue("No-op copy must not claim the profile is already active.",
@@ -238,10 +245,10 @@ public class DiscoverPresetSubscriptionTest {
     public void sourceSavedSetManagerSupportsRenameAndDelete()
             throws Exception {
         String source = readRepoFile(
-                "app/src/main/java/org/adaway/ui/hosts/HostsSourcesFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/hosts/HostsSourcesFragment.kt");
         String menu = readRepoFile("app/src/main/res/menu/hosts_sources_menu.xml");
         String store = readRepoFile(
-                "app/src/main/java/org/adaway/ui/hosts/FilterSetStore.java");
+                "app/src/main/kotlin/org/adaway/ui/hosts/FilterSetStore.kt");
         String strings = readRepoFile("app/src/main/res/values/strings.xml");
 
         assertTrue("Sources menu must expose saved-set management.",
@@ -256,8 +263,8 @@ public class DiscoverPresetSubscriptionTest {
                 source.contains("filter_set_delete_message") &&
                         source.contains("FilterSetStore.deleteSet(requireContext(), name)"));
         assertTrue("FilterSetStore must expose stable-id rename and delete APIs.",
-                store.contains("boolean renameSet(") &&
-                        store.contains("boolean deleteSet("));
+                store.contains("fun renameSet(context: Context, oldName: String, newName: String): Boolean") &&
+                        store.contains("fun deleteSet(context: Context, name: String): Boolean"));
         assertTrue("FilterSetStore delete must reset active deleted profiles to custom.",
                 store.contains("KEY_ACTIVE_PROFILE_ID") &&
                         store.contains("PROFILE_CUSTOM"));
@@ -271,12 +278,12 @@ public class DiscoverPresetSubscriptionTest {
     public void scheduleUiUsesLocalizedStringsAndPlurals()
             throws Exception {
         String hosts = readRepoFile(
-                "app/src/main/java/org/adaway/ui/hosts/HostsSourcesFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/hosts/HostsSourcesFragment.kt");
         String sourceEdit = readRepoFile(
-                "app/src/main/java/org/adaway/ui/source/SourceEditActivity.java");
+                "app/src/main/kotlin/org/adaway/ui/source/SourceEditActivity.kt");
         String schedules = readRepoFile(
-                "app/src/main/java/org/adaway/ui/hosts/SchedulesActivity.java");
-        String picker = readRepoFile("app/src/main/java/org/adaway/ui/hosts/SchedulePicker.java");
+                "app/src/main/kotlin/org/adaway/ui/hosts/SchedulesActivity.kt");
+        String picker = readRepoFile("app/src/main/kotlin/org/adaway/ui/hosts/SchedulePicker.kt");
         String strings = readRepoFile("app/src/main/res/values/strings.xml");
 
         assertTrue("Filter-set schedule snackbars must use a string resource.",
@@ -285,7 +292,8 @@ public class DiscoverPresetSubscriptionTest {
                 hosts.contains("\"Scheduled: \""));
         assertTrue("Schedule pickers must use localized weekday labels.",
                 hosts.contains("SchedulePicker.forSet(") &&
-                        sourceEdit.contains("getWeekdayLabels()") &&
+                        sourceEdit.contains(".setItems(getWeekdayLabels())") &&
+                        sourceEdit.contains("getDisplayName(TextStyle.FULL, Locale.getDefault())") &&
                         schedules.contains("SchedulePicker.forSet(") &&
                         picker.contains("getDisplayName(TextStyle.FULL,") &&
                         picker.contains("Locale.getDefault()"));
@@ -314,18 +322,16 @@ public class DiscoverPresetSubscriptionTest {
     public void addSourceFlowKeepsSchedulingOutOfCreationSurface()
             throws Exception {
         String hosts = readRepoFile(
-                "app/src/main/java/org/adaway/ui/hosts/HostsSourcesFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/hosts/HostsSourcesFragment.kt");
         String sheet = readRepoFile("app/src/main/res/layout/hosts_add_options_sheet.xml");
         String sourceEdit = readRepoFile(
-                "app/src/main/java/org/adaway/ui/source/SourceEditActivity.java");
+                "app/src/main/kotlin/org/adaway/ui/source/SourceEditActivity.kt");
         String sourceEditLayout = readRepoFile(
                 "app/src/main/res/layout/source_edit_activity.xml");
         String sourceEditMenu = readRepoFile("app/src/main/res/menu/source_edit_menu.xml");
         String sourcesMenu = readRepoFile("app/src/main/res/menu/hosts_sources_menu.xml");
 
-        int addSheetStart = hosts.indexOf("private void showAddSourceOptions()");
-        int addSheetEnd = hosts.indexOf("@Override\n    public void setEnabled", addSheetStart);
-        String addSheetCode = hosts.substring(addSheetStart, addSheetEnd);
+        String addSheetCode = section(hosts, "private fun showAddSourceOptions()", "override fun setEnabled(");
 
         assertTrue("Add source sheet must keep source-creation choices.",
                 sheet.contains("@+id/browseCatalogOption") &&
@@ -333,36 +339,32 @@ public class DiscoverPresetSubscriptionTest {
         assertFalse("Add source sheet must not mix schedule management into creation.",
                 sheet.contains("manageSchedulesOption") ||
                         sheet.contains("@string/menu_manage_schedules") ||
-                        addSheetCode.contains("SchedulesActivity.class"));
+                        addSheetCode.contains("SchedulesActivity"));
         assertTrue("Scheduling must remain reachable from the Sources toolbar.",
                 sourcesMenu.contains("action_hosts_manage_schedules") &&
-                        hosts.contains("startActivity(new Intent(requireContext(), " +
-                                "SchedulesActivity.class))"));
+                        hosts.contains("startActivity(Intent(requireContext(), SchedulesActivity::class.java))"));
         assertTrue("Source edit scheduling must be available only after a source exists.",
                 sourceEditMenu.contains("auto_update_action") &&
-                        sourceEdit.contains("menu.findItem(R.id.auto_update_action)" +
-                                ".setVisible(this.editing)") &&
-                        sourceEdit.contains("if (!this.editing)"));
+                        sourceEdit.contains("menu.findItem(R.id.auto_update_action).isVisible = editing") &&
+                        sourceEdit.contains("if (!editing) return false"));
         assertTrue("Source edit layout must keep advanced format controls for existing sources.",
                 sourceEditLayout.contains("@+id/format_button_group") &&
                         sourceEditLayout.contains("@+id/redirected_hosts_checkbox"));
         assertTrue("Add-source mode must collapse advanced format and redirected-host controls.",
-                sourceEdit.contains("hideAddSourceAdvancedControls();") &&
-                        sourceEdit.contains("this.binding.formatTextView.setVisibility(View.GONE)") &&
-                        sourceEdit.contains("this.binding.formatButtonGroup.setVisibility(View.GONE)") &&
-                        sourceEdit.contains("this.binding.redirectedHostsCheckbox.setVisibility(View.GONE)") &&
-                        sourceEdit.contains("this.binding.redirectedHostsWarningTextView" +
-                                ".setVisibility(View.GONE)"));
+                sourceEdit.contains("if (!editing) hideAddSourceAdvancedControls()") &&
+                        sourceEdit.contains("binding.formatTextView.visibility = View.GONE") &&
+                        sourceEdit.contains("binding.formatButtonGroup.visibility = View.GONE") &&
+                        sourceEdit.contains("binding.redirectedHostsCheckbox.visibility = View.GONE") &&
+                        sourceEdit.contains("binding.redirectedHostsWarningTextView.visibility = View.GONE"));
         assertFalse("Add-source simplification must not remove the URL/File source type choice.",
-                sourceEdit.contains("this.binding.typeTextView.setVisibility(View.GONE)") ||
-                        sourceEdit.contains("this.binding.typeButtonGroup.setVisibility(View.GONE)"));
+                sourceEdit.contains("binding.typeTextView.visibility = View.GONE") ||
+                        sourceEdit.contains("binding.typeButtonGroup.visibility = View.GONE"));
     }
 
     @Test
     public void filterListsBulkCommandsDoNotUseDestructiveSwitchSemantics()
             throws Exception {
-        String source = readRepoFile(
-                "app/src/main/java/org/adaway/ui/discover/DiscoverFilterListsFragment.java");
+        String source = directorySource();
         String layout = readRepoFile(
                 "app/src/main/res/layout/fragment_discover_filterlists.xml");
         String rowLayout = readRepoFile(
@@ -391,38 +393,37 @@ public class DiscoverPresetSubscriptionTest {
         assertTrue("Selected bulk actions must be backed by row checkboxes.",
                 rowLayout.contains("filterlistsItemSelectionCheckBox")
                         && source.contains("selectedListIds")
-                        && source.contains("setFilterListSelected(s, checked)"));
+                        && source.contains("setFilterListSelected(summary, checked)"));
         assertFalse("Bulk add/remove must not be represented as one destructive switch.",
                 layout.contains("filterlistsSubscribeAllSwitch"));
         assertTrue("Selected add button must call selected subscribe confirmation.",
-                source.contains("filterlistsSubscribeVisibleButton.setOnClickListener")
-                        && source.contains("confirmSubscribeAll(false)"));
+                source.contains("filterlistsSubscribeVisibleButton.setOnClickListener { confirmSubscribeAll(false) }"));
         assertTrue("Selected remove button must call selected remove confirmation.",
-                source.contains("filterlistsRemoveVisibleButton.setOnClickListener")
-                        && source.contains("confirmUnsubscribeAll(false)"));
+                source.contains("filterlistsRemoveVisibleButton.setOnClickListener { confirmUnsubscribeAll(false) }"));
         assertTrue("All add button must call all-directory subscribe confirmation.",
-                source.contains("filterlistsSubscribeAllButton.setOnClickListener")
-                        && source.contains("confirmSubscribeAll(true)"));
+                source.contains("filterlistsSubscribeAllButton.setOnClickListener { confirmSubscribeAll(true) }"));
         assertTrue("All remove button must call all-directory remove confirmation.",
-                source.contains("filterlistsRemoveAllButton.setOnClickListener")
-                        && source.contains("confirmUnsubscribeAll(true)"));
+                source.contains("filterlistsRemoveAllButton.setOnClickListener { confirmUnsubscribeAll(true) }"));
         assertTrue("Selected bulk command enablement must use checked row state.",
                 source.contains("getSelectedSummariesForBulkScope()")
                         && source.contains("getSelectedIdsForBulkScope()")
-                        && source.contains("filterlistsSubscribeVisibleButton.setEnabled(" + "\n"
-                        + "                !busy && !selected.isEmpty())")
-                        && source.contains("filterlistsRemoveVisibleButton.setEnabled(" + "\n"
-                        + "                !busy && !selected.isEmpty())"));
+                        && source.contains("filtered.count { it.id in selectedListIds }")
+                        && source.contains("val hasSelection = selectedCount > 0")
+                        && source.contains("filterlistsSelectedActionsRow.isVisible = hasSelection")
+                        && source.contains("filterlistsAllActionsRow.isVisible = !hasSelection")
+                        && source.contains("filterlistsClearSelection.setOnClickListener { selectedListIds.clear()")
+                        && source.contains("filterlistsSubscribeVisibleButton.isEnabled = !busy && hasSelection")
+                        && source.contains("filterlistsRemoveVisibleButton.isEnabled = !busy && hasSelection"));
         assertTrue("Selected bulk commands must stay responsive for visible cached rows.",
-                source.contains("boolean directoryBlocking = directoryLoading && all.isEmpty();")
-                        && source.contains("boolean busy = directoryBlocking || bulkOperationRunning;"));
+                source.contains("val directoryBlocking = directoryLoading && all.isEmpty()")
+                        && source.contains("val busy = directoryBlocking || bulkOperationRunning"));
         assertFalse("Background directory refresh must not keep visible selected rows disabled.",
-                source.contains("boolean busy = directoryLoading || bulkOperationRunning;"));
+                source.contains("busy = directoryLoading || bulkOperationRunning"));
         assertTrue("Subscribed-only filter must be available without adding another tall row.",
                 layout.contains("filterlistsShowSubscribedSwitch")
                         && strings.contains("Show subscribed")
-                        && source.contains("mSubscribedOnly")
-                        && source.contains("if (mSubscribedOnly && !isSummarySubscribed(s))"));
+                        && source.contains("subscribedOnly = checked")
+                        && source.contains("if (subscribedOnly && !isSummarySubscribed(summary)) continue"));
         assertTrue("Compatible-only switch must keep a 48dp touch target.",
                 xmlTagById(layout, "filterlistsCompatibleOnlySwitch")
                         .contains("android:minHeight=\"48dp\""));
@@ -439,9 +440,11 @@ public class DiscoverPresetSubscriptionTest {
                     button.contains("android:textSize=\"12sp\"")
                             && button.contains("android:layout_weight=\"1\""));
         }
-        assertTrue("Bulk actions must hide when the directory has no rows to act on.",
-                source.contains("filterlistsBulkActionsRow.setVisibility") &&
-                        source.contains("all.isEmpty() && filtered.isEmpty()"));
+        assertTrue("Local removals must remain visible even when the remote directory is unavailable.",
+                source.contains("filterlistsBulkActionsRow.isVisible = "
+                        + "all.isNotEmpty() || filtered.isNotEmpty() || bulkOperationRunning || subscriptions.byUrl.isNotEmpty()")
+                        && source.contains("filterlistsRemoveAllButton.isEnabled = "
+                        + "!bulkOperationRunning && !removalRunning && subscriptions.byUrl.isNotEmpty()"));
         assertFalse("Subscribe-all switch must not use any-subscription state as checked.",
                 source.contains("setSubscribeAllSwitchChecked(hasFilterListsSubscriptions())"));
     }
@@ -449,27 +452,36 @@ public class DiscoverPresetSubscriptionTest {
     @Test
     public void filterListsSubscribedRowsOpenExistingSourceInsteadOfAddFlow()
             throws Exception {
-        String source = readRepoFile(
-                "app/src/main/java/org/adaway/ui/discover/DiscoverFilterListsFragment.java");
+        String source = directorySource();
 
-        assertTrue("Subscribed rows must route to existing source edit.",
-                source.contains("openExistingSource(s, cachedUrl)"));
+        assertTrue("Only the bound subscription may open the existing source editor.",
+                source.contains("val target = savedSource(summary) val subscribed = target != null")
+                        && source.contains("if (target != null) { openExistingSource(summary, target.url) } else { onPick(summary) }")
+                        && source.contains("hostsSourceDao.getByUrl(url).orElse(null)?.let(::RemovalTarget)")
+                        && source.contains("if (existing != target || savedSource(summary) != target)"));
         assertTrue("Existing source edit must pass SourceEditActivity.SOURCE_ID.",
                 source.contains("intent.putExtra(SourceEditActivity.SOURCE_ID"));
         assertFalse("Rows must not always launch add-source flow.",
-                source.contains("holder.itemView.setOnClickListener(v -> onPick(s))"));
+                source.contains("holder.itemView.setOnClickListener { onPick(summary) }"));
     }
 
     @Test
     public void filterListsSingleSubscribePersistsProvenanceAndIgnoresEmptyNegativeCache()
             throws Exception {
-        String source = readRepoFile(
-                "app/src/main/java/org/adaway/ui/discover/DiscoverFilterListsFragment.java");
+        String source = directorySource();
 
         assertTrue("Single subscribe must normalize worker negative-cache empty URLs to no URL.",
-                source.contains("normalizeCachedUrl(url)"));
+                source.contains("normalizeCachedUrl(prefs.getString(KEY_URL_PREFIX + id, null)) ?: return null")
+                        && source.contains("url?.trim { it <= ' ' }?.takeIf(FilterListCompatibility::isUsableDownloadUrl)"));
         assertTrue("Single subscribe must persist FilterLists metadata on direct row insert.",
-                source.contains("FilterListsSourceMetadata.apply(src, summary.id, summary.name"));
+                source.contains("FilterListsSourceMetadata.apply( source, summary.id, summary.name, "
+                        + "summary.syntaxIds, summary.tagIds, summary.languageIds, url, )"));
+        String insert = section(source, "hostsSourceDao.insert(source)", "SourceUpdateService.enqueueUpdateNow(appContext)");
+        assertTrue("INSERT IGNORE on an existing manual URL must not report a new subscription.",
+                insert.contains("hostsSourceDao.getByUrl(url)")
+                        && insert.contains("!saved.fromDirectory || saved.listId != summary.id")
+                        && insert.contains("R.string.source_edit_duplicate_url")
+                        && insert.contains("return@execute"));
         assertTrue("Add-source flow must carry FilterLists list id.",
                 source.contains("SourceEditActivity.EXTRA_FILTER_LIST_ID"));
         assertTrue("Add-source flow must carry FilterLists directory name.",
@@ -488,107 +500,143 @@ public class DiscoverPresetSubscriptionTest {
     public void sourceEditPreservesFilterListsProvenanceWhenUrlIsUnchanged()
             throws Exception {
         String source = readRepoFile(
-                "app/src/main/java/org/adaway/ui/source/SourceEditActivity.java");
+                "app/src/main/kotlin/org/adaway/ui/source/SourceEditActivity.kt")
+                .replaceAll("\\s+", " ");
 
         assertTrue("Source edit must accept FilterLists provenance extras from Discover.",
-                source.contains("EXTRA_FILTER_LIST_ID"));
+                source.contains("intent.getIntExtra(EXTRA_FILTER_LIST_ID, 0)"));
         assertTrue("Source edit must accept FilterLists tag provenance extras from Discover.",
-                source.contains("EXTRA_FILTER_LIST_TAG_IDS"));
+                source.contains("intent.getIntArrayExtra(EXTRA_FILTER_LIST_TAG_IDS)"));
         assertTrue("Source edit must accept FilterLists language provenance extras from Discover.",
-                source.contains("EXTRA_FILTER_LIST_LANGUAGE_IDS"));
-        assertTrue("New source validation must apply FilterLists provenance extras.",
-                source.contains("FilterListsSourceMetadata.apply(source, this.initialFilterListId"));
-        assertTrue("Editing an existing source must preserve metadata when URL is unchanged.",
-                source.contains("FilterListsSourceMetadata.copy(this.edited, source)"));
-        assertTrue("Metadata must be cleared when the URL changes instead of lying about provenance.",
-                source.contains("&& url.equals(this.edited.getUrl())"));
+                source.contains("intent.getIntArrayExtra(EXTRA_FILTER_LIST_LANGUAGE_IDS)"));
+        assertTrue("Only an unchanged directory URL may retain FilterLists provenance on first save.",
+                source.contains("FilterListsSourceMetadata.apply( source, initialFilterListId,")
+                        && source.contains("initialFilterListId > 0 && url == initialFilterListSelectedUrl")
+                        && source.contains("intent.getStringExtra(EXTRA_FILTER_LIST_SELECTED_URL) "
+                                + "?: intent.getStringExtra(EXTRA_INITIAL_URL)"));
+        assertTrue("Only an unchanged source with consistent directory provenance may retain its metadata.",
+                source.contains("else if (editing && current != null && "
+                        + "DirectoryRemoval.hasConsistentProvenance(current) && url == current.url) { "
+                        + "FilterListsSourceMetadata.copy(current, source)"));
     }
 
     @Test
     public void filterListsBulkActionsSeparateSelectedAndAllDirectoryScopes()
             throws Exception {
-        String source = readRepoFile(
-                "app/src/main/java/org/adaway/ui/discover/DiscoverFilterListsFragment.java");
+        String source = directorySource();
+        String subscribe = section(source, "private fun subscribeAll(", "private fun confirmUnsubscribeAll(");
+        String remove = section(source, "private fun unsubscribeAll(", "private fun showPreparing(");
 
         assertTrue("Bulk subscribe worker must receive an explicit scope.",
-                source.contains("FilterListsSubscribeAllWorker.buildScopeInput("));
+                subscribe.contains("FilterListsSubscribeAllWorker.buildScopeInput("));
         assertTrue("Selected subscribe must pass exact checked row ids.",
-                source.contains("int[] selectedIds = allDirectory ? null : getSelectedIdsForBulkScope()")
-                        && source.contains("selectedIds);"));
+                subscribe.contains("val selectedIds = if (allDirectory) null else getSelectedIdsForBulkScope()")
+                        && subscribe.contains("buildScopeInput(query, tagId, languageId, safeOnly, selectedIds)")
+                        && subscribe.contains("buildPersistedScopeInput(appContext, safeOnly, selectedIds)")
+                        && source.contains("filtered.filter { it.id in selectedListIds }")
+                        && source.contains("IntArray(selected.size) { selected[it].id }"));
         assertTrue("All-directory subscribe must clear text, tag, language, and id filters.",
-                source.contains("allDirectory ? null : getCurrentSearchQuery()")
-                        && source.contains("allDirectory ? 0 : selectedTagId")
-                        && source.contains("allDirectory ? 0 : selectedLanguageId")
-                        && source.contains("!allDirectory && mCompatibleOnly"));
+                subscribe.contains("if (allDirectory) null else getCurrentSearchQuery()")
+                        && subscribe.contains("if (allDirectory) 0 else selectedTagId")
+                        && subscribe.contains("if (allDirectory) 0 else selectedLanguageId")
+                        && subscribe.contains("!allDirectory && compatibleOnly"));
         assertTrue("Subscribe confirmation must count the selected scope for that command.",
-                source.contains("List<FilterListsDirectoryApi.ListSummary> scope ="
-                        + "\n                allDirectory ? all : getSelectedSummariesForBulkScope()")
-                        && source.contains("int safeCount = countCompatible(scope)"));
+                source.contains("val scope = if (allDirectory) all else getSelectedSummariesForBulkScope()")
+                        && source.contains("val safeCount = countCompatible(scope)"));
         assertTrue("Selected bulk actions must stay responsive for checked rows.",
-                source.contains("filterlistsSubscribeVisibleButton.setEnabled(" + "\n"
-                        + "                !busy && !selected.isEmpty())")
-                        && source.contains("filterlistsRemoveVisibleButton.setEnabled(" + "\n"
-                        + "                !busy && !selected.isEmpty())"));
-        assertTrue("All-directory bulk action state must resolve against all loaded rows.",
-                source.contains("FilterListsSubscriptionState.resolve(" + "\n"
-                        + "                all, this::getCachedUrlForId, existingUrls)"));
+                source.contains("filterlistsSubscribeVisibleButton.isEnabled = !busy && hasSelection")
+                        && source.contains("filterlistsRemoveVisibleButton.isEnabled = !busy && hasSelection"));
+        assertTrue("All-directory bulk action state must resolve all rows against their owners.",
+                source.contains("FilterListsSubscriptionState.resolve(all, ::getSourceUrlForFilterListId, subscriptions.byUrl.keys)"));
         assertTrue("Selected unsubscribe must remove sources from the checked-row scope.",
-                source.contains("allDirectory ? new ArrayList<>() : getSelectedSummariesForBulkScope()"));
-        assertTrue("All unsubscribe must remove every stored FilterLists-derived source.",
-                source.contains("for (HostsSource source : hostsSourceDao.getAll())")
-                        && source.contains("isFilterListsSource(source)"));
+                remove.contains("getSelectedSummariesForBulkScope().mapNotNullTo(linkedSetOf(), ::savedSource)")
+                        && remove.contains("removals.remove(targets)")
+                        && source.contains("confirmed != removalTargets(allDirectory)")
+                        && source.contains("removeSubscriptions(confirmed)"));
+        assertTrue("All unsubscribe must include every verified source, even outside the visible directory.",
+                remove.contains("if (allDirectory) return subscriptions.byUrl.values.toSet()"));
         assertTrue("Bulk subscribe-all must not queue a background job for zero DNS-safe rows.",
                 source.contains("R.string.filterlists_no_dns_safe_lists_in_scope"));
         assertTrue("Unsupported selected rows must route to review instead of a dead-end snackbar.",
                 source.contains("if (!allDirectory && showUnsupportedSelectionReview(scope))")
-                        && source.contains("private boolean showUnsupportedSelectionReview")
+                        && source.contains("private fun showUnsupportedSelectionReview")
                         && source.contains("showUnsupportedChoicesDialog(unsupported)"));
         assertTrue("Selected unsubscribe must stay responsive and explain no-op selections.",
-                source.contains("countSubscribed(selectedScope) == 0")
+                source.contains("selectedScope.none(::isSummarySubscribed)")
                         && source.contains("R.string.filterlists_no_subscribed_selected_lists"));
     }
 
     @Test
     public void filterListsSubscribedRowsUseDurableSourceMetadataWhenUrlCacheMisses()
             throws Exception {
-        String source = readRepoFile(
-                "app/src/main/java/org/adaway/ui/discover/DiscoverFilterListsFragment.java");
+        String source = directorySource();
 
-        assertTrue("Discover must keep a durable FilterLists ID to source URL index.",
-                source.contains("existingFilterListUrlsById"));
-        assertTrue("The durable index must be built from source FilterLists metadata.",
-                source.contains("source.getFilterListId()"));
-        assertTrue("The durable index must prefer the selected FilterLists download URL.",
-                source.contains("source.getFilterListSelectedUrl()"));
-        assertTrue("Row state must fall back to source metadata before transient URL prefs.",
-                source.contains("String sourceUrl = getSourceUrlForFilterListId(id);")
-                        && source.indexOf("String sourceUrl = getSourceUrlForFilterListId(id);")
-                        < source.indexOf("prefs.getString(KEY_URL_PREFIX + id, null)"));
-        assertTrue("Visible bulk remove must use the same durable source metadata fallback.",
-                source.contains("String url = getSourceUrlForFilterListId(summary.id);"));
+        String removal = readRepoFile("app/src/main/kotlin/org/adaway/ui/discover/DirectoryRemoval.kt")
+                .replaceAll("\\s+", " ");
+        assertTrue("Room membership must be indexed by the source's own FilterLists ID.",
+                source.contains("DirectorySubscriptions(snapshot.map(::RemovalTarget))")
+                        && removal.contains("row.id, row.url, row.filterListId, row.filterListSelectedUrl")
+                        && removal.contains("rows.filter { it.fromDirectory }.associateBy { it.url }")
+                        && removal.contains("byUrl.values.associateBy { it.listId }"));
+        assertTrue("A URL alone or stale selected URL must never convey ownership.",
+                removal.contains("(listId ?: 0) > 0")
+                        && removal.contains("selectedUrl.isNullOrBlank() || selectedUrl == url"));
+        assertTrue("Rows, filters and removals must use the same durable identity.",
+                source.contains("isSummarySubscribed(summary: ListSummary): Boolean = savedSource(summary) != null")
+                        && source.contains("savedSource(summary: ListSummary): RemovalTarget? = subscriptions[summary.id]")
+                        && source.contains("getSourceUrlForFilterListId(id: Int): String? = subscriptions[id]?.url")
+                        && source.contains("getCachedUrlForId(appContext, summary.id) ?: run"));
+        assertFalse("A cached URL must not decide row membership.",
+                section(source, "private inner class Adapter", "companion object").contains("getCachedUrlForId"));
+    }
+
+    @Test
+    public void bothDiscoverRemovalPathsShareTheLeasedTransactionAndPostCommitRebuild() throws Exception {
+        String dir = "app/src/main/kotlin/org/adaway/ui/discover/";
+        String catalog = readRepoFile(dir + "DiscoverCatalogFragment.kt");
+        String model = readRepoFile(dir + "DirectoryRemovalViewModel.kt").replaceAll("\\s+", " ");
+        String removal = readRepoFile(dir + "DirectoryRemoval.kt").replaceAll("\\s+", " ");
+        assertTrue("Catalog must not delete a source obtained only by URL.",
+                catalog.contains("val target = subscriptions.byUrl[url]")
+                        && catalog.contains("removals.remove(setOf(target))")
+                        && !catalog.contains("hostsSourceDao.delete("));
+        String leased = section(model, "lease.use {", "} catch (_: HostErrorException)");
+        assertTrue("The shared operation lease must wrap both the complete mutation and the local rebuild retry.",
+                model.contains("app.getSourceOperations().tryAcquire()")
+                        && leased.contains("DirectoryRemoval.remove(app, targets)")
+                        && leased.contains("model.runSourceMutation { model.syncHostEntries() }")
+                        && model.contains("lease.close()")
+                        && removal.contains("model.runSourceMutation {"));
+        String committed = section(removal, "delete(AppDatabase.getInstance(app), targets)", "model.syncHostEntries()");
+        assertTrue("The transaction must check the reviewed identity and invalidate materialized rows.",
+                removal.contains("database.runInTransaction")
+                        && removal.contains("!target.fromDirectory || target != RemovalTarget(source)")
+                        && removal.contains("invalidateMaterializedRuntimeCaches()"));
+        assertTrue("Do not wait for a successful rebuild to invalidate VPN, checkpoint root or retire schedules.",
+                committed.contains("app.invalidateVpnRulesCache()")
+                        && committed.contains("recordRootRemoval(")
+                        && committed.contains("clearSchedules(app, targets)"));
     }
 
     @Test
     public void filterListsCancellationKeepsDurableStoppingAndCancelledStates()
             throws Exception {
-        String source = readRepoFile(
-                "app/src/main/java/org/adaway/ui/discover/DiscoverFilterListsFragment.java");
+        String source = directorySource();
 
         assertTrue("Cancel must persist a stopping state across WorkManager observer updates.",
                 source.contains("KEY_SUBSCRIBE_ALL_STOPPING"));
         assertTrue("Running observer must display stopping copy while cancellation is pending.",
                 source.contains("filterlists_subscribe_all_stopping"));
         assertTrue("WorkManager CANCELLED state must produce a cancelled summary even with no output.",
-                source.contains("info.getState() == WorkInfo.State.CANCELLED"));
+                source.contains("info.state == WorkInfo.State.CANCELLED"));
         assertTrue("Zero-output cancelled work must keep a visible cancelled status.",
-                source.contains("return cancelled ? getString(R.string.filterlists_subscribe_all_cancelled) : null"));
+                source.contains("return if (cancelled) getString(R.string.filterlists_subscribe_all_cancelled) else null"));
     }
 
     @Test
     public void filterListsBulkReviewDetailsUsePersistedOutcomeLedger()
             throws Exception {
-        String source = readRepoFile(
-                "app/src/main/java/org/adaway/ui/discover/DiscoverFilterListsFragment.java");
+        String source = directorySource();
         String layout = readRepoFile(
                 "app/src/main/res/layout/fragment_discover_filterlists.xml");
 
@@ -610,13 +658,12 @@ public class DiscoverPresetSubscriptionTest {
                 source.contains("FilterListsSubscribeAllWorker.KEY_LAST_RUN_REVIEW_COUNT"));
         assertTrue("Dialog formatting must cap rendered rows for large runs.",
                 source.contains("MAX_LAST_RUN_DIALOG_ROWS"));
-        assertTrue("Retry must clear cached no-URL markers before requeueing.",
+        assertTrue("Retry must tell the worker to bypass missing URL markers.",
+                source.contains(".putBoolean(FilterListsSubscribeAllWorker.INPUT_RETRY_NO_URL, true)"));
+        assertFalse("Retry must not erase newer successful lookups.",
                 source.contains("editor.remove(KEY_URL_PREFIX + id)"));
-        assertTrue("Retry must clear the in-memory URL cache before requeueing.",
-                source.contains("resolvedUrlCache.remove(id)"));
         assertTrue("Retry must requeue the worker with an explicit list-id scope.",
-                source.contains("FilterListsSubscribeAllWorker.buildScopeInput(null, 0, 0, false,\n"
-                        + "                retryIds)"));
+                source.contains("FilterListsSubscribeAllWorker.buildScopeInput(null, 0, 0, false, retryIds)"));
         assertTrue("Unsupported review must parse unsupported outcomes from the same ledger.",
                 source.contains("parseUnsupportedIds(outcomes)"));
     }
@@ -626,7 +673,8 @@ public class DiscoverPresetSubscriptionTest {
         String ledger = "SUBSCRIBED\t10\tSafe hosts\thttps://safe.test/hosts.txt\n"
                 + "ALREADY\t11\tExisting\thttps://existing.test/hosts.txt\n"
                 + "SKIPPED_NO_URL\t12\tNo URL\t\n"
-                + "SKIPPED_UNSUPPORTED\t13\tBrowser rules\t";
+                + "SKIPPED_UNSUPPORTED\t13\tBrowser rules\t\n"
+                + "SKIPPED_CONFLICT\t14\tPersonal URL\t";
 
         assertEquals("Cancelled\n\n"
                         + "Added - Safe hosts\n"
@@ -634,8 +682,9 @@ public class DiscoverPresetSubscriptionTest {
                         + "Already - Existing\n"
                         + "https://existing.test/hosts.txt\n"
                         + "No URL - No URL\n"
-                        + "Unsupported - Browser rules",
-                DiscoverFilterListsFragment.formatLastRunReviewMessage(ledger, 4, true));
+                        + "Unsupported - Browser rules\n"
+                        + "Source changed or URL in use - Personal URL",
+                DiscoverFilterListsFragment.formatLastRunReviewMessage(ledger, 5, true));
     }
 
     @Test
@@ -655,8 +704,7 @@ public class DiscoverPresetSubscriptionTest {
     @Test
     public void filterListsUnsupportedRowsOpenManualReviewInsteadOfDeadEndSnackbar()
             throws Exception {
-        String source = readRepoFile(
-                "app/src/main/java/org/adaway/ui/discover/DiscoverFilterListsFragment.java");
+        String source = directorySource();
         String strings = readRepoFile(
                 "app/src/main/res/values/strings_filter_catalog.xml");
 
@@ -667,14 +715,14 @@ public class DiscoverPresetSubscriptionTest {
         assertTrue("Manual review must keep the compatibility warning visible.",
                 source.contains("filterlists_review_unsupported_message"));
         assertTrue("Manual review must show exact capability/skipped-semantics detail.",
-                source.contains("FilterListCompatibility.capabilitySummary(summary.syntaxIds)"));
+                source.contains("FilterListCompatibility.disclosure(summary.syntaxIds)")
+                        && source.contains("getString(support.detail),"));
         assertTrue("Manual add must remain an explicit dialog action.",
                 source.contains("builder.setPositiveButton(R.string.filterlists_add_manually"));
         assertTrue("Manual add must still route through the normal source editor.",
-                source.contains("(dialog, which) -> openSourceEditForFilterList(summary,"));
+                source.contains("filterlists_add_manually) { _, _ -> openSourceEditForFilterList(summary, label, url)"));
         assertFalse("Unsupported row tap must not be only a dead-end snackbar.",
-                source.contains("showSnackbar(getString(R.string.filterlists_manual_review_required));\n"
-                        + "            return;"));
+                source.contains("filterlists_manual_review_required"));
         assertTrue("Unsupported review copy must keep the safety boundary on bulk subscribe.",
                 strings.contains("bulk subscribe skips it by default"));
     }
@@ -682,42 +730,39 @@ public class DiscoverPresetSubscriptionTest {
     @Test
     public void filterListsSingleToggleCanSubscribeLimitedSupportRows()
             throws Exception {
-        String source = readRepoFile(
-                "app/src/main/java/org/adaway/ui/discover/DiscoverFilterListsFragment.java");
+        String source = directorySource();
 
-        int methodStart = source.indexOf("private void updateSubscription");
-        int methodEnd = source.indexOf("private void confirmSubscribeAll", methodStart);
-        String method = source.substring(methodStart, methodEnd);
+        String method = section(source, "private fun updateSubscription(", "private fun confirmSubscribeAll(");
 
         assertTrue("Single-list toggle must still resolve the FilterLists direct URL.",
-                method.contains("api.getListDetails(summary.id)"));
+                method.contains("api.getListDetails(summary.id)") && method.contains("details.pickBestDownloadUrl()"));
         assertTrue("Single-list toggle must insert a normal enabled source.",
-                method.contains("hostsSourceDao.insert(src)") &&
+                method.contains("source.isEnabled = true") && method.contains("hostsSourceDao.insert(source)") &&
                         method.contains("SourceUpdateService.enqueueUpdateNow(appContext)"));
         assertFalse("Single-list toggle must not be blocked by the bulk-safe compatibility gate.",
-                method.contains("!isAdAwayCompatible(summary.syntaxIds)"));
+                method.contains("isAdAwayCompatible(") || method.contains("isBulkSafe("));
         assertFalse("Single-list toggle must not bounce the user to manual review.",
-                method.contains("filterlists_manual_review_required"));
+                method.contains("filterlists_manual_review_required") || method.contains("showUnsupportedReviewDialog"));
         assertTrue("Row switches must remain available for explicit single-list subscription.",
-                source.contains("holder.switchView.setEnabled(true);"));
+                source.contains("holder.switchView.isEnabled = !removalRunning"));
         assertFalse("Row switches must not be disabled just because bulk subscribe skips a syntax.",
-                source.contains("holder.switchView.setEnabled(isSubscribed || compatible);"));
+                source.contains("holder.switchView.isEnabled = subscribed || compatible"));
     }
 
     @Test
     public void filterListsRowsExposeCapabilityDisclosure()
             throws Exception {
-        String source = readRepoFile(
-                "app/src/main/java/org/adaway/ui/discover/DiscoverFilterListsFragment.java");
+        String source = directorySource();
         String layout = readRepoFile(
                 "app/src/main/res/layout/filterlists_import_item.xml");
 
         assertTrue("Rows must show capability detail, not only raw syntax names.",
-                source.contains("formatDescriptionWithCapabilities(s.description, s.syntaxIds)"));
+                source.contains("formatDescriptionWithCapabilities(summary.description, capabilitySummary)"));
         assertTrue("Rows must include capability detail in accessibility copy.",
-                source.contains("rowState + \". \" + capabilitySummary"));
+                source.contains("R.string.filterlists_source_row_description, summary.name, \"$rowState. $capabilitySummary\""));
         assertTrue("Limited-support rows must show status copy.",
-                source.contains("FilterListCompatibility.rowSummary(s.syntaxIds)"));
+                source.contains("else -> getString(support.status)")
+                        && source.contains("holder.status.isVisible = current || subscribed || !compatible"));
         String descriptionView = xmlTagById(layout, "filterlistsItemDesc");
         assertFalse("Capability disclosure must wrap instead of clipping the description.",
                 descriptionView.contains("android:maxLines="));
@@ -751,6 +796,18 @@ public class DiscoverPresetSubscriptionTest {
 
         assertArrayEquals(new int[]{13, 15},
                 DiscoverFilterListsFragment.parseUnsupportedIds(ledger));
+    }
+
+    private static String directorySource() throws Exception {
+        return readRepoFile("app/src/main/kotlin/org/adaway/ui/discover/DiscoverFilterListsFragment.kt")
+                .replaceAll("\\s+", " ");
+    }
+
+    private static String section(String source, String start, String end) {
+        int from = source.indexOf(start);
+        int to = source.indexOf(end, from + start.length());
+        assertTrue("Missing section: " + start, from >= 0 && to > from);
+        return source.substring(from, to);
     }
 
     private static String readRepoFile(String relativePath) throws Exception {

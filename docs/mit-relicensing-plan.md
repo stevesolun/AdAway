@@ -20,8 +20,8 @@ material remains in the combined app.
   the blockers below are cleared; use `THIRD_PARTY_LICENSES.md` as the scoped
   source/APK/dormant component inventory.
 - The VPN stack contains explicit DNS66/AdBuster-derived GPLv3 code, including
-  `VpnService.java`, `DnsPacketProxy.java`, `VpnWorker.java`, and
-  `VpnWatchdog.java`.
+  `VpnService.kt`, `DnsPacketProxy.kt`, `VpnWorker.kt`, and
+  `VpnWatchdog.kt`.
 - Multiple app files still carry GPL headers from the upstream AdAway codebase,
   including Dominik Schurmann copyright notices.
 - The old packaged launcher/app logo/adaptive icon artwork and packaged

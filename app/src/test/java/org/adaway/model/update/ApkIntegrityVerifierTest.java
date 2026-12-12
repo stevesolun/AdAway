@@ -32,5 +32,11 @@ public class ApkIntegrityVerifierTest {
                 Set.of(expected), Set.of(other), expected));
         assertFalse(ApkIntegrityVerifier.hasExpectedAndInstalledSigningCertificate(
                 Set.of(other), Set.of(other), expected));
+        assertFalse(ApkIntegrityVerifier.hasExpectedAndInstalledSigningCertificate(
+                Set.of(expected, other), Set.of(other), expected));
+        assertFalse(ApkIntegrityVerifier.hasExpectedAndInstalledSigningCertificate(
+                Set.of(expected), Set.of(expected, other), expected));
+        assertFalse(ApkIntegrityVerifier.hasExpectedAndInstalledSigningCertificate(
+                Set.of(expected, other), Set.of(expected), expected));
     }
 }

@@ -355,10 +355,12 @@ public class SourcesCategorySwitchInstrumentedTest {
             boolean[] tapped = new boolean[2];
             instrumentation.runOnMainSync(() -> {
                 CompoundButton toggle = master.get();
-                tapped[0] = toggle.isShown() && toggle.isEnabled() && !toggle.isChecked()
-                        && toggle.performClick();
-                tapped[1] = toggle.isShown() && toggle.isEnabled() && toggle.isChecked()
-                        && toggle.performClick();
+                tapped[0] = toggle.isShown() && toggle.isEnabled() && !toggle.isChecked();
+                toggle.performClick();
+                tapped[0] &= toggle.isChecked();
+                tapped[1] = toggle.isShown() && toggle.isEnabled() && toggle.isChecked();
+                toggle.performClick();
+                tapped[1] &= !toggle.isChecked();
             });
             assertTrue("Could not turn mixed Privacy on", tapped[0]);
             assertTrue("Could not turn Privacy back off before the first write", tapped[1]);
@@ -555,13 +557,15 @@ public class SourcesCategorySwitchInstrumentedTest {
 
     private void seedStoredRules() {
         for (HostsSource source : database.hostsSourceDao().getAll()) {
-            HostListItem rule = new HostListItem();
-            rule.setId(source.getId());
-            rule.setSourceId(source.getId());
-            rule.setHost("category-" + source.getId() + ".invalid");
-            rule.setType(ListType.BLOCKED);
-            rule.setEnabled(source.isEnabled());
-            database.hostsListItemDao().insert(rule);
+            for (int i = 0; i < source.getSize(); i++) {
+                HostListItem rule = new HostListItem();
+                rule.setId(source.getId() + 100 * i);
+                rule.setSourceId(source.getId());
+                rule.setHost("category-" + source.getId() + "-" + i + ".invalid");
+                rule.setType(ListType.BLOCKED);
+                rule.setEnabled(source.isEnabled());
+                database.hostsListItemDao().insert(rule);
+            }
         }
     }
 
@@ -574,10 +578,13 @@ public class SourcesCategorySwitchInstrumentedTest {
         int[] ids = {11, 12, 21, 22};
         boolean[] states = {true, adsB, privacyA, privacyB};
         for (int i = 0; i < ids.length; i++) {
-            HostListItem rule = database.hostsListItemDao().getById(ids[i]);
-            assertNotNull("Missing stored rule for source " + ids[i], rule);
-            assertEquals(ids[i], rule.getSourceId());
-            assertEquals("Stored rule for source " + ids[i], states[i], rule.isEnabled());
+            int size = database.hostsSourceDao().getById(ids[i]).orElseThrow().getSize();
+            for (int j = 0; j < size; j++) {
+                HostListItem rule = database.hostsListItemDao().getById(ids[i] + 100 * j);
+                assertNotNull("Missing stored rule for source " + ids[i], rule);
+                assertEquals(ids[i], rule.getSourceId());
+                assertEquals("Stored rule for source " + ids[i], states[i], rule.isEnabled());
+            }
         }
     }
 
@@ -596,7 +603,13 @@ public class SourcesCategorySwitchInstrumentedTest {
             View target = row.findViewById(id);
             assertNotNull(label, target);
             assertTrue(label, target.isEnabled() && target.isShown());
-            assertTrue(label, target.performClick());
+            if (target instanceof CompoundButton button) {
+                boolean before = button.isChecked();
+                button.performClick();
+                assertEquals(label, !before, button.isChecked());
+            } else {
+                assertTrue(label, target.performClick());
+            }
         });
     }
 

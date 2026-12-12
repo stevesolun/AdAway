@@ -2,6 +2,13 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <item
+        android:id="@+id/hosts_sources_add"
+        android:icon="@drawable/ic_add_black_24px"
+        android:title="@string/hosts_add_dialog_title"
+        app:iconTint="@color/ui_text_primary"
+        app:showAsAction="always" />
+
+    <item
         android:id="@+id/action_hosts_check_updates"
         android:title="@string/menu_check_updates"
         app:showAsAction="never" />

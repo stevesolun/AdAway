@@ -40,8 +40,8 @@ public class ApkInstallExpiryRetryInstrumentedTest {
         for (Instant now : new Instant[]{EXPIRY, EXPIRY.plusSeconds(1)}) {
             Fixture f = new Fixture();
             f.clock.now = now;
-            assertTrue(f.receiver.handleTerminalDownload(f.context));
-            assertFalse(f.receiver.handleTerminalDownload(f.context));
+            assertTrue(f.complete());
+            assertFalse(f.complete());
             assertEquals(InstallState.METADATA_EXPIRED, f.lastState());
             assertEquals(0, f.receiver.uriReads);
             assertEquals(0, f.receiver.verifications);
@@ -51,10 +51,30 @@ public class ApkInstallExpiryRetryInstrumentedTest {
     }
 
     @Test
+    public void interruptedVerificationCannotLaunchOrLeaveAPendingContinuation() {
+        for (boolean onReturn : new boolean[]{false, true}) {
+            Fixture f = new Fixture();
+            f.receiver.permissionGranted = !onReturn;
+            f.receiver.interruptDuringVerification = !onReturn;
+            f.complete();
+            if (onReturn) {
+                assertTrue(f.receiver.hasPendingInstall());
+                f.receiver.permissionGranted = true;
+                f.receiver.interruptDuringVerification = true;
+                f.resume();
+            }
+            assertEquals(InstallState.INSTALL_FAILED, f.lastState());
+            assertEquals(onReturn ? 1 : 0, f.receiver.launched.size());
+            assertFalse(f.receiver.hasPendingInstall());
+            assertEquals(1, f.cleanups);
+        }
+    }
+
+    @Test
     public void expiryDuringVerificationCannotLaunchInstaller() {
         Fixture f = new Fixture();
         f.receiver.expireDuringVerification = true;
-        f.receiver.handleTerminalDownload(f.context);
+        f.complete();
         assertEquals(1, f.receiver.verifications);
         assertEquals(InstallState.METADATA_EXPIRED, f.lastState());
         assertTrue(f.receiver.launched.isEmpty());
@@ -65,16 +85,16 @@ public class ApkInstallExpiryRetryInstrumentedTest {
         for (boolean grant : new boolean[]{false, true}) {
             Fixture f = new Fixture();
             f.receiver.permissionGranted = false;
-            f.receiver.handleTerminalDownload(f.context);
+            f.complete();
             assertTrue(f.receiver.hasPendingInstall());
             f.clock.now = EXPIRY;
             f.receiver.permissionGranted = grant;
-            f.receiver.resumePendingInstall(f.context);
+            f.resume();
             assertEquals(InstallState.METADATA_EXPIRED, f.lastState());
             assertFalse(f.receiver.hasPendingInstall());
             f.clock.now = EXPIRY.minusSeconds(10);
             f.receiver.permissionGranted = true;
-            f.receiver.resumePendingInstall(f.context);
+            f.resume();
             assertEquals(1, f.receiver.verifications);
             assertEquals(1, f.receiver.launched.size());
         }
@@ -84,10 +104,10 @@ public class ApkInstallExpiryRetryInstrumentedTest {
     public void expiryDuringPermissionReturnReverificationCannotLaunch() {
         Fixture f = new Fixture();
         f.receiver.permissionGranted = false;
-        f.receiver.handleTerminalDownload(f.context);
+        f.complete();
         f.receiver.permissionGranted = true;
         f.receiver.expireDuringVerification = true;
-        f.receiver.resumePendingInstall(f.context);
+        f.resume();
         assertEquals(InstallState.METADATA_EXPIRED, f.lastState());
         assertFalse(f.receiver.hasPendingInstall());
         assertEquals(1, f.receiver.launched.size());
@@ -97,7 +117,7 @@ public class ApkInstallExpiryRetryInstrumentedTest {
     public void verificationRejectionPublishesFailureNotDownloadCompletion() {
         Fixture f = new Fixture();
         f.receiver.verified = false;
-        f.receiver.handleTerminalDownload(f.context);
+        f.complete();
         assertEquals(InstallState.VERIFICATION_FAILED, f.lastState());
         assertTrue(f.receiver.launched.isEmpty());
         assertFalse(f.receiver.hasPendingInstall());
@@ -109,25 +129,37 @@ public class ApkInstallExpiryRetryInstrumentedTest {
             Fixture f = new Fixture();
             f.receiver.permissionGranted = permission;
             f.receiver.resolvable = false;
-            f.receiver.handleTerminalDownload(f.context);
+            f.complete();
             assertEquals(InstallState.INSTALL_FAILED, f.lastState());
             assertFalse(f.receiver.hasPendingInstall());
-            f.receiver.resumePendingInstall(f.context);
+            f.resume();
             assertEquals(1, f.receiver.launchAttempts);
         }
     }
 
     @Test
-    public void permissionDenialDoesNotLoopAndGrantReverifiesExactlyOnce() {
+    public void permissionDenialEndsAttemptWithoutLoopOrLateLaunch() {
         Fixture f = new Fixture();
         f.receiver.permissionGranted = false;
-        f.receiver.handleTerminalDownload(f.context);
-        f.receiver.resumePendingInstall(f.context);
-        assertEquals(InstallState.PERMISSION_REQUIRED, f.lastState());
-        assertEquals(1, f.receiver.launched.size());
+        f.complete();
+        f.resume();
+        assertEquals(InstallState.PERMISSION_DENIED, f.lastState());
+        assertFalse(f.receiver.hasPendingInstall());
         f.receiver.permissionGranted = true;
-        f.receiver.resumePendingInstall(f.context);
-        f.receiver.resumePendingInstall(f.context);
+        f.resume();
+        assertEquals(1, f.receiver.verifications);
+        assertEquals(1, f.receiver.launched.size());
+    }
+
+    @Test
+    public void permissionGrantReverifiesExactlyOnce() {
+        Fixture f = new Fixture();
+        f.receiver.permissionGranted = false;
+        f.complete();
+        assertEquals(InstallState.PERMISSION_REQUIRED, f.lastState());
+        f.receiver.permissionGranted = true;
+        f.resume();
+        f.resume();
         assertEquals(InstallState.INSTALLER_OPENED, f.lastState());
         assertEquals(2, f.receiver.verifications);
         assertEquals(2, f.receiver.launched.size());
@@ -137,9 +169,9 @@ public class ApkInstallExpiryRetryInstrumentedTest {
     @Test
     public void returningAfterInstallerCancellationNeverAutomaticallyRelaunches() {
         Fixture f = new Fixture();
-        f.receiver.handleTerminalDownload(f.context);
-        f.receiver.resumePendingInstall(f.context);
-        f.receiver.resumePendingInstall(f.context);
+        f.complete();
+        f.resume();
+        f.resume();
         assertEquals(InstallState.INSTALLER_OPENED, f.lastState());
         assertEquals(1, f.receiver.launched.size());
         assertFalse(f.receiver.hasPendingInstall());
@@ -150,11 +182,11 @@ public class ApkInstallExpiryRetryInstrumentedTest {
         for (boolean throwsOnVerify : new boolean[]{false, true}) {
             Fixture f = new Fixture();
             f.receiver.permissionGranted = false;
-            f.receiver.handleTerminalDownload(f.context);
+            f.complete();
             f.receiver.permissionGranted = true;
             f.receiver.verified = false;
             f.receiver.throwsOnVerify = throwsOnVerify;
-            f.receiver.resumePendingInstall(f.context);
+            f.resume();
             assertEquals(throwsOnVerify ? InstallState.INSTALL_FAILED
                     : InstallState.VERIFICATION_FAILED, f.lastState());
             assertFalse(f.receiver.hasPendingInstall());
@@ -166,12 +198,12 @@ public class ApkInstallExpiryRetryInstrumentedTest {
     public void cancelledReceiverCannotResumeOrDirectlyLaunch() {
         Fixture f = new Fixture();
         f.receiver.permissionGranted = false;
-        f.receiver.handleTerminalDownload(f.context);
+        f.complete();
         f.receiver.cancel();
         f.receiver.permissionGranted = true;
-        f.receiver.resumePendingInstall(f.context);
+        f.resume();
         f.receiver.installApk(f.context, APK);
-        assertFalse(f.receiver.handleTerminalDownload(f.context));
+        assertFalse(f.complete());
         assertFalse(f.receiver.hasPendingInstall());
         assertEquals(1, f.receiver.launched.size());
         assertEquals(1, f.receiver.verifications);
@@ -189,6 +221,17 @@ public class ApkInstallExpiryRetryInstrumentedTest {
         };
         final RecordingReceiver receiver = new RecordingReceiver(clock, states);
 
+        boolean complete() {
+            boolean accepted = receiver.handleTerminalDownload(context);
+            receiver.work.awaitIdle();
+            return accepted;
+        }
+
+        void resume() {
+            receiver.resumePendingInstall(context);
+            receiver.work.awaitIdle();
+        }
+
         InstallState lastState() {
             return states.get(states.size() - 1);
         }
@@ -202,12 +245,14 @@ public class ApkInstallExpiryRetryInstrumentedTest {
     }
 
     private static final class RecordingReceiver extends ApkDownloadReceiver {
+        final ApkWorkProbe work = new ApkWorkProbe();
         final MutableClock clock;
         final List<Intent> launched = new ArrayList<>();
         boolean permissionGranted = true;
         boolean resolvable = true;
         boolean verified = true;
         boolean expireDuringVerification;
+        boolean interruptDuringVerification;
         boolean throwsOnVerify;
         int uriReads;
         int verifications;
@@ -218,22 +263,29 @@ public class ApkInstallExpiryRetryInstrumentedTest {
             this.clock = clock;
         }
 
-        @Override Cursor queryDownload(Context context) {
+        @Override protected void executeAsync(Runnable task) {
+            super.executeAsync(work.record(task));
+        }
+
+        @Override protected Cursor queryDownload(Context context) {
             MatrixCursor cursor = new MatrixCursor(new String[]{COLUMN_ID, COLUMN_STATUS});
             cursor.addRow(new Object[]{42L, STATUS_SUCCESSFUL});
             return cursor;
         }
 
-        @Override Uri getDownloadedApkUri(Context context) {
+        @Override protected Uri getDownloadedApkUri(Context context) {
             uriReads++;
             return APK;
         }
 
-        @Override boolean isVerifiedApk(Context context, Uri uri) {
+        @Override protected boolean isVerifiedApk(Context context, Uri uri) {
             assertEquals(APK, uri);
             verifications++;
             if (expireDuringVerification) {
                 clock.now = EXPIRY;
+            }
+            if (interruptDuringVerification) {
+                Thread.currentThread().interrupt();
             }
             if (throwsOnVerify) {
                 throw new SecurityException("Fixture no longer readable");
@@ -241,11 +293,11 @@ public class ApkInstallExpiryRetryInstrumentedTest {
             return verified;
         }
 
-        @Override boolean canRequestPackageInstalls(Context context) {
+        @Override protected boolean canRequestPackageInstalls(Context context) {
             return permissionGranted;
         }
 
-        @Override boolean startActivityIfResolvable(Context context, Intent intent, String target) {
+        @Override protected boolean startActivityIfResolvable(Context context, Intent intent, String target) {
             launchAttempts++;
             if (resolvable) {
                 launched.add(intent);

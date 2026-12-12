@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="rule_suffix_scope">%1$s and its subdomains</string>
+    <string name="rule_suffix_edit">This rule includes subdomains. Enter a hostname without wildcards.</string>
+    <string name="rule_needs_review">%1$s\nEdit this rule to correct the hostname or target.</string>
+    <string name="rule_write_failed">Could not save these rule changes. None of them were saved.</string>
+    <string name="log_invalid_rule">This DNS name cannot be added as a rule.</string>
+</resources>

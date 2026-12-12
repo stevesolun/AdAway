@@ -8,6 +8,7 @@
     <string name="update_up_to_date_header">You are up-to-date</string>
     <string name="update_update_available_header">Update available</string>
     <string name="update_unavailable_header">Unable to check for updates</string>
+    <string name="update_stable_unavailable_label">Stable update information is unavailable.</string>
     <string name="update_support_link_unavailable">No app could open this link.</string>
 
     <string name="update_update_button">Update now</string>

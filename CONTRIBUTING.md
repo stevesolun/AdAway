@@ -23,7 +23,8 @@ The project is open to any kind of contribution so feel free to share your ideas
 
 [Style guidelines](#style-guidelines)
 * [Git commit messages](#git-commit-messages)
-* [Java style guidelines](#java-style-guidelines)
+* [Kotlin style guidelines](#kotlin-style-guidelines)
+* [Java test style guidelines](#java-test-style-guidelines)
 * [XML style guidelines](#xml-style-guidelines)
 
 [Additional notes](#additional-notes)
@@ -148,7 +149,16 @@ Both issue lists are sorted by total number of comments. While not perfect, the 
 * Limit the first line to 80 characters or less
 * Reference issues and pull requests liberally after the first line
 
-### Java style guidelines
+### Kotlin style guidelines
+
+* Write Android production code in Kotlin under the module's main Kotlin source set.
+* Match the surrounding code, with four spaces, explicit nullability and no tabs.
+* Preserve Android component names, persisted keys and Room schema contracts.
+  Check both Kotlin and Java callers when changing a shared API.
+* Run targeted tests for the affected behavior. Include a device test for
+  consent, lifecycle or database behavior that a host test cannot reproduce.
+
+### Java test style guidelines
 * Indentation: 4 spaces, no tabs
 * Maximum line width for code and comments: 100
 * Opening braces don't go on their own line

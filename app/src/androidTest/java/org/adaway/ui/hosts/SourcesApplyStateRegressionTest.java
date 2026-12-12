@@ -14,11 +14,14 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.database.Cursor;
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Parcel;
 import android.os.SystemClock;
+import android.view.InputDevice;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CompoundButton;
@@ -44,6 +47,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry;
 import androidx.test.runner.lifecycle.Stage;
+import androidx.work.Data;
 import androidx.work.ExistingWorkPolicy;
 import androidx.work.ListenableWorker;
 import androidx.work.OneTimeWorkRequest;
@@ -64,6 +68,7 @@ import org.adaway.model.adblocking.AdBlockMethod;
 import org.adaway.model.adblocking.AdBlockModel;
 import org.adaway.model.error.HostError;
 import org.adaway.model.error.HostErrorException;
+import org.adaway.model.source.FileSourceImportWorker;
 import org.adaway.model.source.SourceApplyState;
 import org.adaway.model.source.SourceModel;
 import org.adaway.model.source.SourceOperationCoordinator;
@@ -167,6 +172,49 @@ public class SourcesApplyStateRegressionTest {
             InstrumentedTestState.resetForPassiveRootUi(context,
                     "tear down Sources apply regressions");
         }
+    }
+
+    @Test(timeout = 90_000)
+    public void pendingApplyLeavesLastDownloadButtonTouchable() throws Exception {
+        int last = SOURCE_B + 10;
+        for (int id = SOURCE_B + 1; id <= last; id++) seedSource(id);
+        database.hostsSourceDao().updateModificationDates(last, null, null);
+        HomeActivity activity = launchSources();
+        clickSourceSwitch(activity, SOURCE_A, true);
+        waitForText(activity, R.string.notification_configuration_changed);
+        Rect target = new Rect();
+        await("Last download button above Apply bar", () -> onMainBoolean(() -> {
+            RecyclerView list = activity.findViewById(R.id.hosts_sources_list);
+            if (list.isComputingLayout() || list.isAnimating()) return false;
+            list.scrollBy(0, 10000);
+            View bar = activity.findViewById(com.google.android.material.R.id.snackbar_text);
+            Rect message = new Rect();
+            if (bar == null || !bar.getGlobalVisibleRect(message)) return false;
+            RecyclerView.ViewHolder row = list.findViewHolderForAdapterPosition(
+                    list.getAdapter().getItemCount() - 1);
+            if (row == null || !hasText(row.itemView, "Apply regression source " + last)) return false;
+            View button = row.itemView.findViewById(R.id.updateIndicator);
+            if (!button.getGlobalVisibleRect(target) || target.height() != button.getHeight()
+                    || target.bottom > message.top) return false;
+            int[] origin = new int[2];
+            button.getLocationOnScreen(origin);
+            target.offsetTo(origin[0], origin[1]);
+            return true;
+        }));
+        InstrumentationRegistry.getInstrumentation().getUiAutomation().waitForIdle(250, TIMEOUT_MS);
+        long time = SystemClock.uptimeMillis();
+        for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+            MotionEvent tap = MotionEvent.obtain(time, SystemClock.uptimeMillis(),
+                    action, target.centerX(), target.centerY(), 0);
+            tap.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+            try {
+                InstrumentationRegistry.getInstrumentation().sendPointerSync(tap);
+            } finally {
+                tap.recycle();
+            }
+        }
+        await("Targeted download after real tap", () -> sourceModel.targetedUpdates.get() == 1);
+        assertEquals(0, sourceModel.fullUpdates.get());
     }
 
     @Test(timeout = 90_000)
@@ -414,6 +462,34 @@ public class SourcesApplyStateRegressionTest {
         assertManualVpnAcknowledgement(SOURCE_A);
     }
 
+    @Test(timeout = 60_000)
+    public void approvalAfterDownloadSurvivesRotationAndRoutesHomeWithoutDownloadingAgain() {
+        PreferenceHelper.setAbBlockMethod(context, AdBlockMethod.VPN);
+        adBlockModel.method = AdBlockMethod.VPN;
+        adBlockModel.approvalRequired = true;
+        HomeActivity original = launchSources();
+        onMain(() -> viewModelOnMain(original).updateSources(null));
+        waitForStatus(original, HostsSourcesViewModel.ApplyStatus.APPROVAL_REQUIRED);
+        waitForText(original, R.string.notification_configuration_vpn_permission);
+        scenario.recreate();
+        HomeActivity restored = waitForActivity(original);
+        waitForText(restored, R.string.notification_configuration_vpn_permission);
+        onMain(() -> {
+            HostsSourcesViewModel model = viewModelOnMain(restored);
+            assertTrue(model.getApplyState().isPending());
+            assertTrue(model.getApplyState().hasMatchingDownload());
+            TextView action = restored.findViewById(com.google.android.material.R.id.snackbar_action);
+            assertTrue(action.isShown());
+            assertEquals(context.getString(R.string.nav_home), action.getText().toString());
+            assertTrue(action.performClick());
+        });
+        await("Recovery returned to Home", () -> onMainBoolean(() ->
+                restored.getSupportFragmentManager().findFragmentById(R.id.nav_fragment_container)
+                        instanceof org.adaway.ui.home.HomeFragment));
+        assertEquals(1, sourceModel.fullUpdates.get());
+        assertEquals(1, adBlockModel.applyCount.get());
+    }
+
     private void assertManualVpnAcknowledgement(Integer sourceId) {
         PreferenceHelper.setAbBlockMethod(context, AdBlockMethod.VPN);
         adBlockModel.method = AdBlockMethod.VPN;
@@ -422,11 +498,11 @@ public class SourcesApplyStateRegressionTest {
         AtomicReference<HostsSourcesViewModel> model = new AtomicReference<>();
         onMain(() -> {
             model.set(new HostsSourcesViewModel(application) {
-                @Override boolean isVpnTunnelEstablished() { return established.get(); }
+                @Override protected boolean isVpnTunnelEstablished() { return established.get(); }
             });
             model.get().onSourcesChanged(observedSources.get());
         });
-        if (sourceId != null) selectSource(SOURCE_A, false);
+        if (sourceId != null) setRedirectRules(SOURCE_A, true);
         selectSource(SOURCE_B, false);
         onMain(() -> {
             model.get().onSourcesChanged(observedSources.get());
@@ -469,7 +545,7 @@ public class SourcesApplyStateRegressionTest {
         try {
             onMain(() -> {
                 HostsSourcesViewModel model = new HostsSourcesViewModel(application) {
-                    @Override boolean isVpnTunnelEstablished() { return established.get(); }
+                    @Override protected boolean isVpnTunnelEstablished() { return established.get(); }
                 };
                 retained.set(model);
                 model.onSourcesChanged(rows);
@@ -621,6 +697,67 @@ public class SourcesApplyStateRegressionTest {
         waitForText(activity, R.string.notification_configuration_changed);
         assertEquals(1, sourceModel.targetedUpdates.get());
         assertEquals(0, sourceModel.fullUpdates.get());
+    }
+
+    @Test(timeout = 90_000)
+    public void staleTargetedUpdateCannotClearDisabledOfflineRulesOrApplyProtection() {
+        HomeActivity activity = launchSources();
+        HostsSource stale = database.hostsSourceDao().getById(SOURCE_A).orElseThrow();
+        database.hostsSourceDao().updateOnlineModificationDate(SOURCE_A, ZonedDateTime.now());
+        selectSource(SOURCE_A, false);
+        waitForText(activity, R.string.notification_configuration_changed);
+        assertTrue(observedSource(SOURCE_A).hasNewerOnlineCopy());
+        assertEquals(1, sourceRuleCount(SOURCE_A));
+        onMain(() -> sourcesFragment(activity).updateSource(stale));
+        waitForStatus(activity, HostsSourcesViewModel.ApplyStatus.IDLE);
+        assertEquals(0, sourceModel.targetedUpdates.get());
+        assertEquals(0, adBlockModel.applyCount.get());
+        assertEquals(1, sourceRuleCount(SOURCE_A));
+        assertNotNull(database.hostsSourceDao().getById(SOURCE_A).orElseThrow().getLocalModificationDate());
+        assertFalse(application.getSourceOperations().isBusy());
+        waitForText(activity, R.string.notification_configuration_changed);
+        selectSource(SOURCE_A, true);
+        assertEquals(BLOCKED, database.hostEntryDao().resolveEntry("apply-regression-" + SOURCE_A + ".example")
+                .getType());
+    }
+
+    @Test(timeout = 90_000)
+    public void deletingFailedTargetRetiresRetryAndRevealsPendingFullApply() {
+        HomeActivity activity = launchSources();
+        selectSource(SOURCE_B, false);
+        waitForText(activity, R.string.notification_configuration_changed);
+        sourceModel.failUpdate.set(true);
+        onMain(() -> sourcesFragment(activity).updateSource(observedSource(SOURCE_A)));
+        waitForText(activity, R.string.notification_configuration_failed);
+        assertEquals(1, sourceModel.targetedUpdates.get());
+        database.hostsSourceDao().delete(observedSource(SOURCE_A));
+        waitForStatus(activity, HostsSourcesViewModel.ApplyStatus.IDLE);
+        waitForText(activity, R.string.notification_configuration_changed);
+        waitForTextAbsent(activity, R.string.notification_configuration_failed);
+        onMain(() -> viewModelOnMain(activity).retry());
+        assertEquals(HostsSourcesViewModel.ApplyStatus.IDLE, viewModel(activity).getApplyStatus().getValue());
+        sourceModel.failUpdate.set(false);
+        clickApplyAction(activity);
+        waitForStatus(activity, HostsSourcesViewModel.ApplyStatus.SUCCEEDED);
+        assertEquals(1, sourceModel.fullUpdates.get());
+        assertEquals(1, sourceModel.targetedUpdates.get());
+        assertEquals(1, adBlockModel.applyCount.get());
+    }
+
+    @Test(timeout = 90_000)
+    public void disablingBusyTargetRetiresOnlyThatRetry() throws Exception {
+        HomeActivity activity = launchSources();
+        try (SourceOperationCoordinator.Lease ignored = application.getSourceOperations().acquire()) {
+            onMain(() -> sourcesFragment(activity).updateSource(observedSource(SOURCE_A)));
+            waitForText(activity, R.string.error_update_in_progress_details);
+            selectSource(SOURCE_A, false);
+            waitForStatus(activity, HostsSourcesViewModel.ApplyStatus.IDLE);
+            waitForText(activity, R.string.notification_configuration_changed);
+        }
+        onMain(() -> viewModelOnMain(activity).retry());
+        assertEquals(0, sourceModel.targetedUpdates.get());
+        assertEquals(0, sourceModel.fullUpdates.get());
+        assertEquals(1, sourceRuleCount(SOURCE_A));
     }
 
     @Test(timeout = 90_000)
@@ -929,6 +1066,13 @@ public class SourcesApplyStateRegressionTest {
         await("Source selection " + sourceId, () -> observedSource(sourceId).isEnabled() == enabled);
     }
 
+    private void setRedirectRules(int sourceId, boolean enabled) {
+        HostsSource source = database.hostsSourceDao().getById(sourceId).orElseThrow();
+        source.setRedirectEnabled(enabled);
+        database.hostsSourceDao().update(source);
+        await("Redirect rules " + sourceId, () -> observedSource(sourceId).isRedirectEnabled() == enabled);
+    }
+
     private HostsSource observedSource(int sourceId) {
         return observedSources.get().stream().filter(source -> source.getId() == sourceId)
                 .findFirst().orElseThrow();
@@ -1038,22 +1182,14 @@ public class SourcesApplyStateRegressionTest {
     public void singleRowRefreshCannotAcknowledgeDifferentImportedSelection() throws Exception {
         var sources = database.hostsSourceDao();
         inject("sourceModel", new SourceModel(context) {
-            // Exercise the same real disabled-row cleanup on the pre-receipt app for red/green.
-            @Override public void retrieveHostsSource(int id) throws HostErrorException {
-                sources.setSourceEnabled(id, false);
-                try {
-                    super.retrieveHostsSource(id);
-                } finally {
-                    sources.setSourceEnabled(id, true);
-                }
-            }
-
+            // The queued refresh must import a live row, but its parsing options can
+            // differ from both snapshots seen by the caller.
             @Override public String retrieveHostsSourceWithReceipt(int id) throws HostErrorException {
-                sources.setSourceEnabled(id, false);
+                setRedirectRules(id, true);
                 try {
                     return super.retrieveHostsSourceWithReceipt(id);
                 } finally {
-                    sources.setSourceEnabled(id, true);
+                    setRedirectRules(id, false);
                 }
             }
         });
@@ -1070,12 +1206,12 @@ public class SourcesApplyStateRegressionTest {
         List<HostsSource> restored = sources.getAll();
         assertEquals(SourceApplyState.fingerprint(initial), SourceApplyState.fingerprint(restored));
         assertTrue(sources.getById(SOURCE_B).orElseThrow().isEnabled());
-        assertEquals(0, sourceRuleCount(SOURCE_B));
+        assertEquals(2, sourceRuleCount(SOURCE_B));
         assertEquals(1, sourceRuleCount(SOURCE_A));
         assertEquals(1, adBlockModel.applyCount.get());
         onMain(() -> {
             model.get().onSourcesChanged(restored);
-            assertTrue("Equal endpoints cannot confirm the omitted row", model.get().getApplyState().isPending());
+            assertTrue("Equal endpoints cannot confirm different import options", model.get().getApplyState().isPending());
         });
     }
 
@@ -1109,7 +1245,8 @@ public class SourcesApplyStateRegressionTest {
                 assertFalse(model.get().getApplyState().isPending());
             });
             assertEquals(1, sourceRuleCount(SOURCE_B));
-            selectSource(SOURCE_B, false);
+            if (sourceId == null) selectSource(SOURCE_B, false);
+            else setRedirectRules(SOURCE_B, true);
             onMain(() -> {
                 model.get().onSourcesChanged(observedSources.get());
                 model.get().updateSources(sourceId);
@@ -1119,10 +1256,12 @@ public class SourcesApplyStateRegressionTest {
             assertTrue(onMainBoolean(() ->
                     model.get().getApplyStatus().getValue() == HostsSourcesViewModel.ApplyStatus.FAILED));
             assertEquals(method == AdBlockMethod.UNDEFINED ? 0 : 1, adBlockModel.applyCount.get());
-            assertEquals(0, sourceRuleCount(SOURCE_B));
+            int importedRows = sourceId == null ? 0 : 2;
+            assertEquals(importedRows, sourceRuleCount(SOURCE_B));
 
-            selectSource(SOURCE_B, true);
-            assertEquals(0, sourceRuleCount(SOURCE_B));
+            if (sourceId == null) selectSource(SOURCE_B, true);
+            else setRedirectRules(SOURCE_B, false);
+            assertEquals(importedRows, sourceRuleCount(SOURCE_B));
             onMain(() -> {
                 model.get().onSourcesChanged(observedSources.get());
                 task[0].discard();
@@ -1167,7 +1306,7 @@ public class SourcesApplyStateRegressionTest {
         assertEquals(1, sourceRuleCount(SOURCE_B));
         onMain(() -> {
             model.set(new HostsSourcesViewModel(application) {
-                @Override boolean isVpnTunnelEstablished() { return true; }
+                @Override protected boolean isVpnTunnelEstablished() { return true; }
             });
             model.get().onSourcesChanged(initialRows);
             model.get().updateSources(null);
@@ -1213,6 +1352,47 @@ public class SourcesApplyStateRegressionTest {
         assertTrue(database.hostsSourceDao().getById(SOURCE_B).orElseThrow().isEnabled());
         assertEquals(0, sourceRuleCount(SOURCE_B));
         assertEquals(ListenableWorker.Result.success(), result);
+    }
+
+    @Test
+    public void changedDocumentAtSameAddressKeepsSeparateHostsApplyPending() {
+        assertSameAddressFileRefresh(ROOT);
+    }
+
+    @Test
+    public void changedDocumentAtSameAddressDoesNotRestartOrPromptVpn() {
+        assertSameAddressFileRefresh(AdBlockMethod.VPN);
+    }
+
+    private void assertSameAddressFileRefresh(AdBlockMethod method) {
+        PreferenceHelper.setAbBlockMethod(context, method);
+        adBlockModel.method = method;
+        sourceModel.realUpdates = true;
+        AtomicReference<HostsSourcesViewModel> retained = new AtomicReference<>();
+        onMain(() -> {
+            retained.set(new HostsSourcesViewModel(application));
+            retained.get().onSourcesChanged(observedSources.get());
+            assertFalse(retained.get().getApplyState().isPending());
+        });
+        assertEquals(1, sourceRuleCount(SOURCE_A));
+        String before = SourceApplyState.fingerprint(observedSources.get());
+        Data input = new Data.Builder().putInt("file_source_id", SOURCE_A)
+                .putString("file_configuration", SourceApplyState.fingerprint(Collections.singletonList(observedSource(SOURCE_A))))
+                .build();
+        ListenableWorker.Result result = TestListenableWorkerBuilder.from(context, FileSourceImportWorker.class)
+                .setInputData(input).build().doWork();
+        assertEquals(ListenableWorker.Result.success(), result);
+        assertEquals(2, sourceRuleCount(SOURCE_A));
+        assertEquals("Reading a document never starts protection", 0, adBlockModel.applyCount.get());
+        List<HostsSource> after = database.hostsSourceDao().getAll();
+        assertEquals(before, SourceApplyState.fingerprint(after));
+        onMain(() -> {
+            retained.get().onSourcesChanged(after);
+            assertEquals(method == ROOT, retained.get().getApplyState().isPending());
+            HostsSourcesViewModel reopened = new HostsSourcesViewModel(application);
+            reopened.onSourcesChanged(after);
+            assertEquals(method == ROOT, reopened.getApplyState().isPending());
+        });
     }
 
     private void seedSource(int sourceId) {
@@ -1296,6 +1476,7 @@ public class SourcesApplyStateRegressionTest {
         @Override
         public String retrieveHostsSourceWithReceipt(int sourceId) throws HostErrorException {
             targetedUpdates.incrementAndGet();
+            if (failUpdate.get()) throw new HostErrorException(HostError.DOWNLOAD_FAILED);
             return super.retrieveHostsSourceWithReceipt(sourceId);
         }
     }
@@ -1311,6 +1492,7 @@ public class SourcesApplyStateRegressionTest {
 
         private final AtomicInteger applyCount = new AtomicInteger();
         private final AtomicBoolean failApply = new AtomicBoolean();
+        private volatile boolean approvalRequired;
         private final CountDownLatch entered = new CountDownLatch(1);
         private final CountDownLatch completed = new CountDownLatch(1);
         private volatile CountDownLatch release = new CountDownLatch(0);
@@ -1340,6 +1522,7 @@ public class SourcesApplyStateRegressionTest {
                 if (!release.await(30, TimeUnit.SECONDS)) {
                     throw new HostErrorException(HostError.COPY_FAIL);
                 }
+                if (approvalRequired) throw new HostErrorException(HostError.VPN_PERMISSION_REQUIRED);
                 if (failApply.get()) throw new HostErrorException(HostError.COPY_FAIL);
                 applied.postValue(true);
             } catch (InterruptedException exception) {

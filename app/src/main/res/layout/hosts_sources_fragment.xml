@@ -84,20 +84,10 @@
             android:clipToPadding="false"
             android:contentDescription="@string/hosts_title"
             android:longClickable="true"
-            android:paddingBottom="@dimen/fab_list_bottom_clearance"
-            android:paddingEnd="@dimen/fab_list_side_clearance"
+            android:paddingBottom="@dimen/card_spacing"
             android:scrollbars="vertical"
             tools:layoutManager="androidx.appcompat.widget.LinearLayoutManager"
             tools:listitem="@layout/filter_source_item" />
     </LinearLayout>
-
-    <com.google.android.material.floatingactionbutton.FloatingActionButton
-        android:id="@+id/hosts_sources_add"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|end"
-        android:layout_margin="16dp"
-        android:contentDescription="@string/hosts_add_dialog_title"
-        app:srcCompat="@drawable/ic_add_black_24px" />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

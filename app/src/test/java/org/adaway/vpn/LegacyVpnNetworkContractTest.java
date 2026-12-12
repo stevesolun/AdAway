@@ -21,7 +21,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 /** Source/manifest wiring guards, not substitutes for service or network runtime tests. */
 public class LegacyVpnNetworkContractTest {
     private static final String ANDROID_NS = "http://schemas.android.com/apk/res/android";
-    private static final String SERVICE = "app/src/main/java/org/adaway/vpn/VpnService.java";
+    private static final String SERVICE = "app/src/main/kotlin/org/adaway/vpn/VpnService.kt";
 
     @Test
     public void changeNetworkPermissionIsLegacyBoundedAndExistingDeletePermissionRemains()
@@ -51,30 +51,30 @@ public class LegacyVpnNetworkContractTest {
     public void creationIsPassiveAndRequestedStartEntersForegroundBeforeRegistration()
             throws Exception {
         String source = read(SERVICE);
-        String create = between(source, "public void onCreate()", "public int onStartCommand");
+        String create = between(source, "override fun onCreate()", "override fun onStartCommand");
         assertFalse(create.contains("registerNetworkCallback()"));
-        String start = between(source, "private void startVpn()", "private void stopVpn()");
-        assertOrdered(start, "this.vpnRequested = true", "updateVpnStatus(STARTING)",
+        String start = between(source, "private fun startVpn()", "private fun stopVpn()");
+        assertOrdered(start, "vpnRequested = true", "updateVpnStatus(STARTING)",
                 "registerNetworkCallback()", "startWorker()");
         assertOrdered(start, "if (!updateVpnStatus(STARTING))",
-                "throw new IllegalStateException", "registerNetworkCallback()");
-        String status = between(source, "private boolean updateVpnStatus(VpnStatus status)",
-                "private Notification getNotification");
-        assertOrdered(status, "catch (Exception e)", "return false;", "return true;");
-        assertTrue(start.contains("catch (RuntimeException exception)"));
-        assertTrue(start.contains("stopVpn();"));
+                "throw IllegalStateException", "registerNetworkCallback()");
+        String status = between(source, "private fun updateVpnStatus(status: VpnStatus): Boolean",
+                "private fun getNotification");
+        assertOrdered(status, "catch (e: Exception)", "return false", "return true");
+        assertTrue(start.contains("catch (exception: RuntimeException)"));
+        assertTrue(start.contains("stopVpn()"));
     }
 
     @Test
     public void explicitStopAndDestructionRetireCallbacksBeforeOtherTeardown() throws Exception {
         String source = read(SERVICE);
-        String stop = between(source, "private void stopVpn()", "void waitForNetVpn()");
-        assertOrdered(stop, "this.vpnRequested = false", "unregisterNetworkCallback()",
+        String stop = between(source, "private fun stopVpn()", "fun waitForNetVpn()");
+        assertOrdered(stop, "vpnRequested = false", "unregisterNetworkCallback()",
                 "stopWorker()", "stopSelf()");
-        String destroy = between(source, "public void onDestroy()", "public void onRevoke()");
-        assertOrdered(destroy, "this.vpnRequested = false", "unregisterNetworkCallback()",
+        String destroy = between(source, "override fun onDestroy()", "override fun onRevoke()");
+        assertOrdered(destroy, "vpnRequested = false", "unregisterNetworkCallback()",
                 "stopWorker()", "super.onDestroy()");
-        String wait = between(source, "void waitForNetVpn()", "private void startWorker()");
+        String wait = between(source, "fun waitForNetVpn()", "private fun startWorker()");
         assertFalse("WAIT/reconnect must not release the request.",
                 wait.contains("unregisterNetworkCallback"));
     }
@@ -82,27 +82,27 @@ public class LegacyVpnNetworkContractTest {
     @Test
     public void freshMonitorPerStartAndAllWorkerIdentityGuardsRemain() throws Exception {
         String source = read(SERVICE);
-        String register = between(source, "private void registerNetworkCallback()",
-                "private void unregisterNetworkCallback()");
-        assertOrdered(register, "if (this.networkCallbacksRegistered) return",
-                "this.networkMonitor.close()", "new VpnNetworkMonitor(",
-                "this.networkMonitor.register(", "this.networkCallbacksRegistered = true");
-        assertTrue(source.contains("&& this.vpnRequested && message.obj == this.vpnWorker"));
-        String dispatch = between(source, "void applyNetworkChange()", "private static class MyHandler");
-        assertOrdered(dispatch, "if (!this.vpnRequested)", "return;", "getSelection()");
+        String register = between(source, "private fun registerNetworkCallback()",
+                "private fun unregisterNetworkCallback()");
+        assertOrdered(register, "if (networkCallbacksRegistered) return",
+                "networkMonitor.close()", "networkMonitor = VpnNetworkMonitor(",
+                "networkMonitor.register(", "networkCallbacksRegistered = true");
+        assertTrue(source.contains("if (!vpnRequested || message.obj !== vpnWorker) return true"));
+        String dispatch = between(source, "fun applyNetworkChange()", "private class MyHandler");
+        assertOrdered(dispatch, "if (!vpnRequested)", "return", "getSelection()");
     }
 
     @Test
     public void underlyingMetadataAndDnsBindingUseTheSameWorkerSnapshot() throws Exception {
-        String worker = read("app/src/main/java/org/adaway/vpn/worker/VpnWorker.java");
-        assertTrue(worker.contains("private final Network upstreamNetwork;"));
-        assertTrue(worker.contains("this.upstreamNetwork = network;"));
-        assertTrue(worker.contains("new DnsServerMapper(network, dnsServers)"));
-        assertTrue(worker.contains("this.vpnService, this.dnsServerMapper, this.upstreamNetwork"));
-        assertFalse(worker.contains("this.vpnService.setUnderlyingNetworks("));
-        String builder = read("app/src/main/java/org/adaway/vpn/worker/VpnBuilder.java");
+        String worker = read("app/src/main/kotlin/org/adaway/vpn/worker/VpnWorker.kt");
+        assertTrue(worker.contains("private val upstreamNetwork: Network? = network"));
+        assertTrue(worker.contains("dnsServerMapper::bindSocket"));
+        assertTrue(worker.contains("DnsServerMapper(network, dnsServers)"));
+        assertTrue(worker.contains("VpnBuilder.establish(vpnService, dnsServerMapper, upstreamNetwork)"));
+        assertFalse(worker.contains(".setUnderlyingNetworks("));
+        String builder = read("app/src/main/kotlin/org/adaway/vpn/worker/VpnBuilder.kt");
         assertOrdered(builder, "builder.setUnderlyingNetworks(",
-                "new Network[]{requireNonNull(upstreamNetwork)}", ".establish()");
+                "arrayOf(upstreamNetwork!!)", ".establish()");
     }
 
     private static void assertOrdered(String source, String... tokens) {

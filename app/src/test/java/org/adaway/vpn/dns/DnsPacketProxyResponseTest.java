@@ -2,6 +2,7 @@ package org.adaway.vpn.dns;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -21,17 +22,18 @@ import java.net.InetAddress;
 public class DnsPacketProxyResponseTest {
     @Test
     public void redirectAnswersOnlyTheRequestedAddressFamily() throws Exception {
-        assertAnswer(Type.A, "192.0.2.50", Type.A);
-        assertAnswer(Type.AAAA, "2001:db8::50", Type.AAAA);
-        assertAnswer(Type.AAAA, "192.0.2.50", -1);
-        assertAnswer(Type.A, "2001:db8::50", -1);
-        assertAnswer(Type.MX, "192.0.2.50", -1);
-        assertAnswer(Type.ANY, "192.0.2.50", Type.A);
+        assertAnswer(Type.A, "9.9.9.9", Type.A);
+        assertAnswer(Type.AAAA, "2606:4700:4700::1111", Type.AAAA);
+        assertAnswer(Type.AAAA, "9.9.9.9", -1);
+        assertAnswer(Type.A, "2606:4700:4700::1111", -1);
+        assertAnswer(Type.MX, "9.9.9.9", -1);
+        assertAnswer(Type.ANY, "9.9.9.9", Type.A);
     }
 
     @Test
     public void invalidRedirectNeverResolvesAHostnameOrDefaultsToLoopback() throws Exception {
-        for (String address : new String[]{null, "", "localhost", "redirect.invalid"}) {
+        for (String address : new String[]{null, "", "localhost", "redirect.invalid",
+                "127.0.0.1", "fd12::123", "100.64.0.1", "64:ff9b::a00:1", "192.0.2.50"}) {
             Message response = DnsPacketProxy.createRedirectResponse(query(Type.A), address);
             assertEquals(Rcode.SERVFAIL, response.getRcode());
             assertEquals(0, response.getHeader().getCount(Section.ANSWER));
@@ -54,6 +56,28 @@ public class DnsPacketProxyResponseTest {
         assertFalse(response.getHeader().getFlag(Flags.AD));
         assertEquals(0, response.getHeader().getCount(Section.ANSWER));
         assertEquals(1, response.getHeader().getCount(Section.AUTHORITY));
+    }
+
+    @Test
+    public void missingParsedQuestionIsRejectedEvenWhenTheHeaderAdvertisesOne() throws Exception {
+        Message request = query(Type.A);
+        request.getHeader().setFlag(Flags.TC);
+        Message incomplete = new Message(request.getHeader().toWire());
+        assertEquals(1, incomplete.getHeader().getCount(Section.QUESTION));
+        assertNull(incomplete.getQuestion());
+        assertFalse(DnsPacketProxy.isStandardQuery(incomplete));
+
+        request.getHeader().setFlag(Flags.QR);
+        byte[] incompleteReply = request.getHeader().toWire();
+        assertFalse(DnsPacketProxy.isMatchingResponse(incomplete, incompleteReply));
+        request.getHeader().unsetFlag(Flags.QR);
+        assertFalse(DnsPacketProxy.isMatchingResponse(request, incompleteReply));
+
+        Message valid = query(Type.A);
+        assertTrue(DnsPacketProxy.isStandardQuery(valid));
+        // Full message compression uses Android logging; DnsResponseIdentityInstrumentedTest
+        // covers the wire round trip. Only the header needs serialization for this regression.
+        assertEquals(valid.getQuestion(), DnsPacketProxy.createBlockedResponse(valid).getQuestion());
     }
 
     @Test

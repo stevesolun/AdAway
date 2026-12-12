@@ -83,6 +83,36 @@ public class SourcesAddSheetLifecycleInstrumentedTest {
         }
     }
 
+    @Test(timeout = 60_000)
+    public void openSheetSurvivesRotationWithoutReplayingOldCallbacks() {
+        Context context = ApplicationProvider.getApplicationContext();
+        Instrumentation inst = InstrumentationRegistry.getInstrumentation();
+        InstrumentedTestState.resetForPassiveRootUi(context, "start add sheet rotation");
+        Instrumentation.ActivityMonitor monitor = inst.addMonitor(SourceEditActivity.class.getName(), null, false);
+        try (ActivityScenario<HostsSourcesActivity> screen = ActivityScenario.launch(HostsSourcesActivity.class)) {
+            AtomicReference<View> original = new AtomicReference<>();
+            screen.onActivity(a -> assertTrue(a.findViewById(R.id.hosts_sources_add).performClick()));
+            inst.waitForIdleSync();
+            screen.onActivity(a -> original.set(option(R.id.addCustomOption)));
+            screen.recreate();
+            inst.waitForIdleSync();
+            screen.onActivity(a -> {
+                assertFalse(original.get().isAttachedToWindow());
+                original.get().performClick();
+                assertEquals(0, monitor.getHits());
+                assertTrue(option(R.id.addCustomOption).performClick());
+            });
+            Activity opened = inst.waitForMonitorWithTimeout(monitor, 5_000);
+            assertNotNull("Recreated sheet must open a new editor", opened);
+            inst.runOnMainSync(opened::finish);
+            inst.waitForIdleSync();
+            assertEquals("Exactly one editor launched", 1, monitor.getHits());
+        } finally {
+            inst.removeMonitor(monitor);
+            InstrumentedTestState.resetForPassiveRootUi(context, "finish add sheet rotation");
+        }
+    }
+
     @Test(timeout = 90_000)
     public void browseFromHomeAndStandaloneReusesHomeAndKeepsQueuedRefresh() throws Exception {
         Context context = ApplicationProvider.getApplicationContext();

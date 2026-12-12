@@ -21,7 +21,7 @@ public class HomeNavigationSourcesContractTest {
         String bottomNav = readRepoFile("app/src/main/res/menu/bottom_nav_menu.xml");
         String strings = readRepoFile("app/src/main/res/values/strings.xml");
         String homeActivity = readRepoFile(
-                "app/src/main/java/org/adaway/ui/home/HomeActivity.java");
+                "app/src/main/kotlin/org/adaway/ui/home/HomeActivity.kt");
 
         assertTrue("Bottom navigation must include a Sources tab.",
                 bottomNav.contains("@+id/nav_sources"));
@@ -29,9 +29,10 @@ public class HomeNavigationSourcesContractTest {
                 bottomNav.contains("@string/nav_sources") &&
                         strings.contains("<string name=\"nav_sources\">Sources</string>"));
         assertTrue("HomeActivity must route the Sources tab to the wrapper fragment.",
-                homeActivity.contains("import org.adaway.ui.hosts.HostsSourcesTabFragment;") &&
-                        homeActivity.contains("menuItemId == R.id.nav_sources") &&
-                        homeActivity.contains("fragment = new HostsSourcesTabFragment()"));
+                homeActivity.contains("import org.adaway.ui.hosts.HostsSourcesTabFragment") &&
+                        homeActivity.contains("when (menuItemId)") &&
+                        homeActivity.replaceAll("\\s+", " ").contains(
+                                "R.id.nav_sources -> { fragment = HostsSourcesTabFragment()"));
         assertTrue("HomeActivity navigateTo docs must include the Sources tab.",
                 homeActivity.contains("R.id.nav_sources"));
     }
@@ -42,7 +43,7 @@ public class HomeNavigationSourcesContractTest {
         String bottomNav = readRepoFile("app/src/main/res/menu/bottom_nav_menu.xml");
         String homeNav = readRepoFile("app/src/main/res/layout/activity_home_nav.xml");
         String homeActivity = readRepoFile(
-                "app/src/main/java/org/adaway/ui/home/HomeActivity.java");
+                "app/src/main/kotlin/org/adaway/ui/home/HomeActivity.kt");
 
         assertTrue("HomeActivity must be the exported launcher shell.",
                 manifest.contains("android:name=\".ui.home.HomeActivity\"") &&
@@ -59,22 +60,23 @@ public class HomeNavigationSourcesContractTest {
                         bottomNav.contains("@+id/nav_sources") &&
                         bottomNav.contains("@+id/nav_more"));
         assertTrue("Fresh launches must default to the Home tab unless Discover is requested.",
-                homeActivity.contains("int startTab = getIntent().getBooleanExtra(" +
-                        "EXTRA_NAV_DISCOVER, false)") &&
-                        homeActivity.contains("? R.id.nav_discover : R.id.nav_home") &&
-                        homeActivity.contains("showTab(startTab);"));
+                homeActivity.replaceAll("\\s+", " ").contains(
+                        "if (savedInstanceState == null) { " +
+                        "val startTab = if (intent.getBooleanExtra(EXTRA_NAV_DISCOVER, false)) " +
+                        "{ R.id.nav_discover } else { R.id.nav_home } showTab(startTab)"));
         assertTrue("Tab routing must keep all four first-class destinations reachable.",
-                homeActivity.contains("fragment = new HomeFragment()") &&
-                        homeActivity.contains("fragment = new DiscoverFragment()") &&
-                        homeActivity.contains("fragment = new HostsSourcesTabFragment()") &&
-                        homeActivity.contains("fragment = new MoreFragment()"));
+                homeActivity.contains("fragment = HomeFragment()") &&
+                        homeActivity.contains("fragment = DiscoverFragment()") &&
+                        homeActivity.contains("fragment = HostsSourcesTabFragment()") &&
+                        homeActivity.contains("fragment = MoreFragment()"));
 
-        int onNewIntent = homeActivity.indexOf("protected void onNewIntent(Intent intent)");
+        int onNewIntent = homeActivity.indexOf("override fun onNewIntent(intent: Intent)");
         int setIntent = homeActivity.indexOf("setIntent(intent)", onNewIntent);
         int readExtra = homeActivity.indexOf(
                 "intent.getBooleanExtra(EXTRA_NAV_DISCOVER, false)", onNewIntent);
         assertTrue("singleTop launch intents must replace stale Activity intent before routing.",
-                onNewIntent >= 0 && setIntent >= 0 && setIntent < readExtra);
+                onNewIntent >= 0 && setIntent >= 0 && setIntent < readExtra &&
+                        readExtra < homeActivity.indexOf("override fun onResume()", onNewIntent));
     }
 
     @Test
@@ -96,14 +98,14 @@ public class HomeNavigationSourcesContractTest {
     @Test
     public void sourcesTabOwnsToolbarAndDelegatesMenuActions() throws Exception {
         String wrapper = readRepoFile(
-                "app/src/main/java/org/adaway/ui/hosts/HostsSourcesTabFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/hosts/HostsSourcesTabFragment.kt");
         String wrapperLayout = readRepoFile(
                 "app/src/main/res/layout/fragment_hosts_sources_tab.xml");
         String sourcesFragment = readRepoFile(
-                "app/src/main/java/org/adaway/ui/hosts/HostsSourcesFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/hosts/HostsSourcesFragment.kt");
 
         assertTrue("Sources tab wrapper must host the existing sources fragment as a child.",
-                wrapper.contains("new HostsSourcesFragment()") &&
+                wrapper.contains("HostsSourcesFragment()") &&
                         wrapper.contains("R.id.hosts_sources_child_container"));
         assertTrue("Sources tab wrapper must own a toolbar with the existing actions menu.",
                 wrapper.contains("R.menu.hosts_sources_menu") &&
@@ -115,33 +117,33 @@ public class HomeNavigationSourcesContractTest {
         assertTrue("Toolbar actions must delegate to the child fragment menu handler.",
                 wrapper.contains("handleMenuItem(item)"));
         assertTrue("HostsSourcesFragment must expose a shared menu handler.",
-                sourcesFragment.contains("boolean handleMenuItem(@NonNull MenuItem item)") &&
+                sourcesFragment.contains("fun handleMenuItem(item: MenuItem): Boolean") &&
                         sourcesFragment.contains("handleMenuItem(item)"));
     }
 
     @Test
     public void homeAndMoreSourceEntrypointsNavigateToSourcesTab() throws Exception {
         String homeFragment = readRepoFile(
-                "app/src/main/java/org/adaway/ui/home/HomeFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/home/HomeFragment.kt");
         String moreFragment = readRepoFile(
-                "app/src/main/java/org/adaway/ui/more/MoreFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/more/MoreFragment.kt");
 
         assertTrue("Home source card must navigate to the Sources tab.",
                 homeFragment.contains("navigateTo(R.id.nav_sources)"));
         assertTrue("More filter sources row must navigate to the Sources tab.",
                 moreFragment.contains("navigateTo(R.id.nav_sources)"));
         assertFalse("Home source card must not launch HostsSourcesActivity from the nav shell.",
-                homeFragment.contains("new Intent(requireContext(), HostsSourcesActivity.class)"));
+                homeFragment.contains("Intent(requireContext(), HostsSourcesActivity::class.java)"));
         assertFalse("More filter sources row must not launch HostsSourcesActivity from the nav shell.",
-                moreFragment.contains("new Intent(requireContext(), HostsSourcesActivity.class)"));
+                moreFragment.contains("Intent(requireContext(), HostsSourcesActivity::class.java)"));
     }
 
     @Test
     public void moreBackupRestoreDeepLinksToBackupPreferences() throws Exception {
         String moreFragment = readRepoFile(
-                "app/src/main/java/org/adaway/ui/more/MoreFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/more/MoreFragment.kt");
         String prefsActivity = readRepoFile(
-                "app/src/main/java/org/adaway/ui/prefs/PrefsActivity.java");
+                "app/src/main/kotlin/org/adaway/ui/prefs/PrefsActivity.kt");
         String mainPreferences = readRepoFile("app/src/main/res/xml/preferences_main.xml");
 
         assertTrue("More Backup & Restore row must use the dedicated deep-link intent.",
@@ -149,15 +151,15 @@ public class HomeNavigationSourcesContractTest {
                         moreFragment.contains("PrefsActivity.createBackupRestoreIntent"));
         assertTrue("Normal Preferences row must still open the main preferences screen.",
                 moreFragment.contains("moreRowPreferences.setOnClickListener") &&
-                        moreFragment.contains("new Intent(requireContext(), PrefsActivity.class)"));
+                        moreFragment.contains("Intent(requireContext(), PrefsActivity::class.java)"));
         assertTrue("PrefsActivity must expose a stable Backup & Restore deep-link extra.",
                 prefsActivity.contains("EXTRA_INITIAL_FRAGMENT") &&
                         prefsActivity.contains("INITIAL_FRAGMENT_BACKUP_RESTORE") &&
                         prefsActivity.contains("createBackupRestoreIntent"));
         assertTrue("PrefsActivity must create the backup fragment directly for the deep link.",
                 prefsActivity.contains("createInitialFragment()") &&
-                        prefsActivity.contains("return new PrefsBackupRestoreFragment()") &&
-                        prefsActivity.contains("return new PrefsMainFragment()"));
+                        prefsActivity.contains("return PrefsBackupRestoreFragment()") &&
+                        prefsActivity.contains("return PrefsMainFragment()"));
         assertTrue("Main preferences must still expose Backup & Restore for settings users.",
                 mainPreferences.contains("PrefsBackupRestoreFragment"));
     }
@@ -165,36 +167,36 @@ public class HomeNavigationSourcesContractTest {
     @Test
     public void terminalUpdateProgressRestoresCountersAndDisablesControls() throws Exception {
         String homeFragment = readRepoFile(
-                "app/src/main/java/org/adaway/ui/home/HomeFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/home/HomeFragment.kt");
 
         assertTrue("Terminal update progress must reset import counter guards before reattaching " +
                         "host counters.",
-                homeFragment.contains("boolean isStopped = progress.phase == " +
+                homeFragment.contains("val isStopped = progress.phase == " +
                         "FilterOperationState.Phase.STOPPED") &&
                         homeFragment.contains("if (isStopped || isComplete) {") &&
-                        homeFragment.contains("resetImportCounterGuards();") &&
-                        homeFragment.contains("attachHostCounterObservers();") &&
-                        homeFragment.contains("refreshHostCountersOnce();"));
+                        homeFragment.contains("resetImportCounterGuards()") &&
+                        homeFragment.contains("attachHostCounterObservers()") &&
+                        homeFragment.contains("refreshHostCountersOnce()"));
         assertTrue("Idle progress must reset the import counter guard so host-count LiveData " +
                         "can update the blocked counter again.",
-                homeFragment.contains("private void resetImportCounterGuards()") &&
-                        homeFragment.contains("this.homeViewModel.setCachedInitialBlockedCount(-1)"));
+                homeFragment.contains("private fun resetImportCounterGuards()") &&
+                        homeFragment.contains("homeViewModel.setCachedInitialBlockedCount(-1)"));
         assertTrue("Terminal complete/stopped text must be announced for accessibility.",
-                homeFragment.contains("boolean isComplete = progress.phase == " +
+                homeFragment.contains("val isComplete = progress.phase == " +
                         "FilterOperationState.Phase.COMPLETE") &&
                         homeFragment.contains("if (isComplete || isStopped)") &&
                         homeFragment.contains("announceForAccessibility(progressText)"));
         assertTrue("Pause and stop controls must be disabled after complete terminal progress.",
                 homeFragment.contains("&& !isComplete") &&
-                homeFragment.contains("pauseResumeButton.setEnabled(controlsEnabled)") &&
-                        homeFragment.contains("stopButton.setEnabled(controlsEnabled)"));
+                homeFragment.contains("pauseResumeButton.isEnabled = controlsEnabled") &&
+                        homeFragment.contains("stopButton.isEnabled = controlsEnabled"));
     }
 
     @Test
     public void homeUpdateProgressIsSummaryFirst() throws Exception {
         String homeLayout = readRepoFile("app/src/main/res/layout/home_content.xml");
         String homeFragment = readRepoFile(
-                "app/src/main/java/org/adaway/ui/home/HomeFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/home/HomeFragment.kt");
 
         assertTrue("Home update progress must keep the overall summary visible.",
                 homeLayout.contains("android:id=\"@+id/overallProgressFrame\"") &&
@@ -203,25 +205,26 @@ public class HomeNavigationSourcesContractTest {
                 homeLayout.contains("android:id=\"@+id/pauseResumeButton\"") &&
                         homeLayout.contains("android:id=\"@+id/stopButton\""));
         assertTrue("Home update progress must hide noisy phase rows in the primary path.",
-                homeFragment.contains("downloadPhaseLabel.setVisibility(View.GONE)") &&
-                        homeFragment.contains("downloadProgressBar.setVisibility(View.GONE)") &&
-                        homeFragment.contains("downloadPhasePercent.setVisibility(View.GONE)") &&
-                        homeFragment.contains("parsePhaseLabel.setVisibility(View.GONE)") &&
-                        homeFragment.contains("parseProgressBar.setVisibility(View.GONE)") &&
-                        homeFragment.contains("parsePhasePercent.setVisibility(View.GONE)"));
+                homeFragment.contains("downloadPhaseLabel.visibility = View.GONE") &&
+                        homeFragment.contains("downloadProgressBar.visibility = View.GONE") &&
+                        homeFragment.contains("downloadPhasePercent.visibility = View.GONE") &&
+                        homeFragment.contains("parsePhaseLabel.visibility = View.GONE") &&
+                        homeFragment.contains("parseProgressBar.visibility = View.GONE") &&
+                        homeFragment.contains("parsePhasePercent.visibility = View.GONE"));
     }
 
     @Test
     public void homeUpdateProgressUsesSharedFilterOperationState() throws Exception {
         String homeViewModel = readRepoFile(
-                "app/src/main/java/org/adaway/ui/home/HomeViewModel.java");
+                "app/src/main/kotlin/org/adaway/ui/home/HomeViewModel.kt");
         String homeFragment = readRepoFile(
-                "app/src/main/java/org/adaway/ui/home/HomeFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/home/HomeFragment.kt");
 
         assertTrue("HomeViewModel must expose the shared filter operation state.",
-                homeViewModel.contains("LiveData<FilterOperationState> filterOperationState") &&
-                        homeViewModel.contains("this.sourceModel.getFilterOperationState()") &&
-                        homeViewModel.contains("getFilterOperationState()"));
+                homeViewModel.contains("val filterOperationState: LiveData<FilterOperationState>") &&
+                        homeViewModel.contains("filterOperationState = sourceModel.getFilterOperationState()") &&
+                        homeViewModel.contains("fun getFilterOperationState(): " +
+                                "LiveData<FilterOperationState> = filterOperationState"));
         assertTrue("HomeFragment must bind the shared filter operation state for update UI.",
                 homeFragment.contains("bindFilterOperationState()") &&
                         homeFragment.contains("getFilterOperationState().observe") &&
@@ -238,9 +241,9 @@ public class HomeNavigationSourcesContractTest {
     public void homeUpdateActionsAreClearSemanticButtons() throws Exception {
         String homeLayout = readRepoFile("app/src/main/res/layout/home_content.xml");
         String homeFragment = readRepoFile(
-                "app/src/main/java/org/adaway/ui/home/HomeFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/home/HomeFragment.kt");
         String homeViewModel = readRepoFile(
-                "app/src/main/java/org/adaway/ui/home/HomeViewModel.java");
+                "app/src/main/kotlin/org/adaway/ui/home/HomeViewModel.kt");
         String strings = readRepoFile("app/src/main/res/values/strings_home.xml");
 
         assertTrue("Home check action must be a semantic button with a tooltip.",
@@ -258,18 +261,16 @@ public class HomeNavigationSourcesContractTest {
                         "Check sources for updates</string>") &&
                         strings.contains("<string name=\"update_hosts_description\">" +
                                 "Update and apply protection</string>"));
-        assertTrue("Home buttons must keep the existing source update/apply wiring.",
-                homeFragment.contains("checkForUpdateImageView") &&
-                        homeFragment.contains(".setOnClickListener(v -> " +
-                                "this.homeViewModel.update())") &&
-                        homeFragment.contains("updateImageView") &&
-                        homeFragment.contains(".setOnClickListener(v -> " +
-                                "this.homeViewModel.sync())"));
+        assertTrue("Check must request metadata only, separate from the update/apply action.",
+                homeFragment.contains("checkForUpdateImageView.setOnClickListener { homeViewModel.checkForSourceUpdates() }") &&
+                        homeViewModel.contains("sourceModel.checkForSourceUpdates()") &&
+                        homeFragment.contains("updateImageView.setOnClickListener { homeViewModel.sync() }"));
+        int retrieved = homeViewModel.indexOf("if (sourceModel.checkAndRetrieveHostsSources())");
+        int apply = homeViewModel.indexOf("adBlockModel.apply()", retrieved);
         assertTrue("HomeViewModel sync must apply only after a completed source update.",
-                homeViewModel.contains("public void sync()") &&
-                        homeViewModel.contains(
-                                "if (this.sourceModel.checkAndRetrieveHostsSources())") &&
-                        homeViewModel.contains("this.adBlockModel.apply();"));
+                homeViewModel.replaceAll("\\s+", " ").contains("fun sync() { update() }") &&
+                        retrieved >= 0 && apply > retrieved &&
+                        apply < homeViewModel.indexOf("catch (exception: HostErrorException)", retrieved));
     }
 
     @Test
@@ -277,7 +278,7 @@ public class HomeNavigationSourcesContractTest {
         String homeLayout = readRepoFile("app/src/main/res/layout/home_content.xml");
         String discoverLayout = readRepoFile("app/src/main/res/layout/fragment_discover.xml");
         String discoverFragment = readRepoFile(
-                "app/src/main/java/org/adaway/ui/discover/DiscoverFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/discover/DiscoverFragment.kt");
 
         assertFalse("Home must not keep hidden AI prompting controls.",
                 homeLayout.contains("aiBoxCard") ||
@@ -369,7 +370,7 @@ public class HomeNavigationSourcesContractTest {
         String fragmentHome = readRepoFile("app/src/main/res/layout/fragment_home.xml");
         String homeLayout = readRepoFile("app/src/main/res/layout/home_content.xml");
         String homeFragment = readRepoFile(
-                "app/src/main/java/org/adaway/ui/home/HomeFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/home/HomeFragment.kt");
 
         assertFalse("Home must not keep a floating protection button over scrollable cards.",
                 fragmentHome.contains("android:id=\"@+id/fab\"") ||
@@ -387,7 +388,7 @@ public class HomeNavigationSourcesContractTest {
     public void homeHeroShowsExplicitProtectionState() throws Exception {
         String homeLayout = readRepoFile("app/src/main/res/layout/home_content.xml");
         String homeFragment = readRepoFile(
-                "app/src/main/java/org/adaway/ui/home/HomeFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/home/HomeFragment.kt");
         String strings = readRepoFile("app/src/main/res/values/strings_home.xml");
 
         assertTrue("Home hero must include a primary protection status line.",
@@ -400,10 +401,10 @@ public class HomeNavigationSourcesContractTest {
                 homeFragment.contains("R.string.home_protection_status_active") &&
                         homeFragment.contains("R.string.home_protection_status_inactive") &&
                         homeFragment.contains("protectionStatusTextView.setText"));
-        assertFalse("Home must not ignore the adBlocked value in notifyAdBlocked.",
-                homeFragment.contains("private void notifyAdBlocked(boolean adBlocked) {\n" +
-                        "        if (this.binding == null) return;\n" +
-                        "        this.binding.content.headerFrameLayout.setBackgroundColor"));
+        assertTrue("Home status must use current model and tunnel observations.",
+                homeFragment.contains("val applied = homeViewModel.isAdBlocked().value == true") &&
+                        homeFragment.contains("protectionStatus(applied, vpn, vpnTunnelEstablished") &&
+                        homeFragment.contains("!applied && vpnStatus == VpnStatus.PAUSED_AFTER_UPGRADE"));
     }
 
     @Test
@@ -458,7 +459,7 @@ public class HomeNavigationSourcesContractTest {
     }
 
     @Test
-    public void uxMatrixCoversCustomRulesAndKeepsFabClearance() throws Exception {
+    public void uxMatrixCoversFullWidthRulesAndAccessibleAddActions() throws Exception {
         String uxMatrix = readRepoFile(
                 "app/src/androidTest/java/org/adaway/ui/UxDeviceMatrixTest.java");
         String listsLayout = readRepoFile("app/src/main/res/layout/lists_fragment.xml");
@@ -467,14 +468,23 @@ public class HomeNavigationSourcesContractTest {
 
         assertTrue("UX matrix must screenshot the reachable Custom Rules surface.",
                 uxMatrix.contains("captureActivity(ListsActivity.class, \"custom_rules\")"));
-        assertTrue("Custom Rules list must leave scroll clearance for the bottom FAB.",
-                hostsListsLayout.contains("android:clipToPadding=\"false\"") &&
-                        hostsListsLayout.contains(
-                                "android:contentDescription=\"@string/lists_title\"") &&
-                        hostsListsLayout.contains(
-                                "android:paddingBottom=\"@dimen/fab_list_bottom_clearance\"") &&
-                        hostsListsLayout.contains(
-                                "android:paddingEnd=\"@dimen/fab_list_side_clearance\""));
+        String sourcesLayout = readRepoFile("app/src/main/res/layout/hosts_sources_fragment.xml");
+        assertTrue("Custom Rules must keep its accessible list description.",
+                hostsListsLayout.contains("android:contentDescription=\"@string/lists_title\""));
+        assertFalse("Add actions must not cover content or reserve an empty column.",
+                listsLayout.contains("FloatingActionButton") ||
+                        sourcesLayout.contains("FloatingActionButton") ||
+                        sourcesLayout.contains("fab_list_side_clearance") ||
+                        hostsListsLayout.contains("fab_list_side_clearance"));
+        for (String menu : new String[]{"list_menu", "hosts_sources_menu"}) {
+            String xml = readRepoFile("app/src/main/res/menu/" + menu + ".xml");
+            String id = menu.equals("list_menu") ? "lists_add" : "hosts_sources_add";
+            int start = xml.indexOf("android:id=\"@+id/" + id + "\"");
+            assertTrue("Add must remain a visible, labeled toolbar action: " + menu,
+                    start >= 0 && xml.substring(start, xml.indexOf("/>", start)).contains(
+                            "app:showAsAction=\"always\"") &&
+                            xml.substring(start, xml.indexOf("/>", start)).contains("android:title="));
+        }
         assertTrue("Custom Rules shell must use RTL-safe constraints.",
                 listsLayout.contains("app:layout_constraintStart_toStartOf=\"parent\"") &&
                         listsLayout.contains("app:layout_constraintEnd_toEndOf=\"parent\""));
@@ -514,32 +524,30 @@ public class HomeNavigationSourcesContractTest {
     @Test
     public void homeHonorsStartupAppUpdatePreference() throws Exception {
         String homeActivity = readRepoFile(
-                "app/src/main/java/org/adaway/ui/home/HomeActivity.java");
+                "app/src/main/kotlin/org/adaway/ui/home/HomeActivity.kt");
         String preferenceHelper = readRepoFile(
-                "app/src/main/java/org/adaway/helper/PreferenceHelper.java");
+                "app/src/main/kotlin/org/adaway/helper/PreferenceHelper.kt");
         String preferences = readRepoFile("app/src/main/res/xml/preferences_update.xml");
 
         assertTrue("Update preferences must expose the app startup update switch.",
                 preferences.contains("@string/pref_update_check_app_startup_key"));
         assertTrue("PreferenceHelper must expose the app startup update switch.",
                 preferenceHelper.contains("getUpdateCheckAppStartup"));
+        int restored = homeActivity.indexOf("if (savedInstanceState != null) return");
+        int preference = homeActivity.indexOf("if (!PreferenceHelper.getUpdateCheckAppStartup(this)) return");
+        int check = homeActivity.indexOf("ViewModelProvider(this)[HomeViewModel::class.java].checkForAppUpdate()");
         assertTrue("HomeActivity must honor the startup app update preference on fresh launch.",
                 homeActivity.contains("checkAppUpdateAtStartup(savedInstanceState)") &&
-                        homeActivity.contains("PreferenceHelper.getUpdateCheckAppStartup(this)") &&
-                        homeActivity.contains("new ViewModelProvider(this).get(" +
-                                "HomeViewModel.class)") &&
-                        homeActivity.contains("checkForAppUpdate()"));
+                        preference >= 0 && preference < check);
         assertTrue("Startup update checks must not rerun after Activity state restoration.",
-                homeActivity.contains("if (savedInstanceState != null)") &&
-                        homeActivity.indexOf("if (savedInstanceState != null)")
-                                < homeActivity.indexOf("checkForAppUpdate()"));
+                restored >= 0 && restored < preference);
     }
 
     @Test
     public void globalScheduleDoesNotUpdateAllSourcesOnFreshLaunch() throws Exception {
-        String store = readRepoFile("app/src/main/java/org/adaway/ui/hosts/FilterSetStore.java");
+        String store = readRepoFile("app/src/main/kotlin/org/adaway/ui/hosts/FilterSetStore.kt");
         String worker = readRepoFile(
-                "app/src/main/java/org/adaway/ui/hosts/FilterSetUpdateWorker.java");
+                "app/src/main/kotlin/org/adaway/ui/hosts/FilterSetUpdateWorker.kt");
 
         assertTrue("Global schedule defaults must seed last-run instead of leaving it zero.",
                 store.contains("putLong(KEY_GLOBAL_LAST_RUN, now)"));
@@ -547,8 +555,8 @@ public class HomeNavigationSourcesContractTest {
                 store.contains("editor.putLong(KEY_GLOBAL_LAST_RUN, System.currentTimeMillis())"));
         assertTrue("The worker must repair old zero-last-run globals without full source update.",
                 worker.contains("FilterSetStore.dueGlobal(context, now)") &&
-                        store.contains("if (schedule.lastRun() <= 0L)") &&
-                        store.contains("setGlobalLastRun(context, now);\n            return null;"));
+                        store.contains("if (schedule.lastRun <= 0L)") &&
+                        store.contains("setGlobalLastRun(context, now)\n            return null"));
     }
 
     @Test
@@ -586,6 +594,11 @@ public class HomeNavigationSourcesContractTest {
                     .parse(new InputSource(new StringReader(xml)));
             var buttons = document.getElementsByTagName(
                     "com.google.android.material.floatingactionbutton.FloatingActionButton");
+            if (!layout.equals("log_activity")) {
+                org.junit.Assert.assertEquals(layout + ": toolbar Add leaves the snackbar unobstructed",
+                        0, buttons.getLength());
+                continue;
+            }
             org.junit.Assert.assertEquals(layout, 1, buttons.getLength());
             Element button = (Element) buttons.item(0);
             org.junit.Assert.assertEquals(layout, "androidx.coordinatorlayout.widget.CoordinatorLayout",
@@ -601,7 +614,7 @@ public class HomeNavigationSourcesContractTest {
         String domainCheckerLayout = readRepoFile(
                 "app/src/main/res/layout/fragment_domain_checker.xml");
         String domainCheckerFragment = readRepoFile(
-                "app/src/main/java/org/adaway/ui/domainchecker/DomainCheckerFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/domainchecker/DomainCheckerFragment.kt");
 
         assertFalse("Domain checker must not hardcode a status-bar sized top padding.",
                 domainCheckerLayout.contains("android:paddingTop=\"80dp\""));
@@ -612,8 +625,8 @@ public class HomeNavigationSourcesContractTest {
                 domainCheckerFragment.contains("ViewCompat.setOnApplyWindowInsetsListener") &&
                         domainCheckerFragment.contains("WindowInsetsCompat.Type.systemBars()"));
         assertFalse("Domain checker should not request root focus to mask layout insets.",
-                domainCheckerFragment.contains("view.setFocusableInTouchMode(true);") ||
-                        domainCheckerFragment.contains("view.requestFocus();"));
+                domainCheckerFragment.contains("view.isFocusableInTouchMode = true") ||
+                        domainCheckerFragment.contains("view.requestFocus()"));
     }
 
     @Test
@@ -656,15 +669,15 @@ public class HomeNavigationSourcesContractTest {
     @Test
     public void homeRefreshesLeakStatusAfterVpnProtectionStarts() throws Exception {
         String homeFragment = readRepoFile(
-                "app/src/main/java/org/adaway/ui/home/HomeFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/home/HomeFragment.kt");
         String observer = readRepoFile(
-                "app/src/main/java/org/adaway/ui/home/VpnLeakStatusObserver.java");
+                "app/src/main/kotlin/org/adaway/ui/home/VpnLeakStatusObserver.kt");
         String viewModel = readRepoFile(
-                "app/src/main/java/org/adaway/ui/home/HomeViewModel.java");
+                "app/src/main/kotlin/org/adaway/ui/home/HomeViewModel.kt");
         assertTrue("Home must bind the leak card refresh to the view lifecycle.",
-                homeFragment.contains("getViewLifecycleOwner().getLifecycle().addObserver(") &&
-                        homeFragment.contains("new VpnLeakStatusObserver(requireContext(), this::onVpnStateChanged)"));
-        int callback = homeFragment.indexOf("private void onVpnStateChanged()");
+                homeFragment.contains("viewLifecycleOwner.lifecycle.addObserver(") &&
+                        homeFragment.contains("VpnLeakStatusObserver(requireContext(), ::onVpnStateChanged)"));
+        int callback = homeFragment.indexOf("private fun onVpnStateChanged()");
         assertTrue(callback >= 0);
         String refresh = homeFragment.substring(callback, homeFragment.indexOf('}', callback));
         assertTrue("Both the switch and leak card must follow observed changes.",
@@ -674,15 +687,15 @@ public class HomeNavigationSourcesContractTest {
         assertTrue("Register for VPN networks; the default NOT_VPN request excludes them.",
                 observer.contains("removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)") &&
                         observer.contains("addTransportType(NetworkCapabilities.TRANSPORT_VPN)") &&
-                        observer.contains("registerNetworkCallback(vpn, this, this.main)"));
+                        observer.contains("registerNetworkCallback(vpn, this, main)"));
         assertTrue("Home must also refresh when the service publishes its post-establish state.",
                 observer.contains("pref_vpn_service_status_key") &&
                         observer.contains("registerOnSharedPreferenceChangeListener(this)") &&
-                        observer.contains("this.statusKey.equals(key)) scheduleRefresh()"));
+                        observer.contains("if (key == null || statusKey == key) scheduleRefresh()"));
         assertTrue("A stopped view must release both event sources and queued UI work.",
                 observer.contains("unregisterNetworkCallback(this)") &&
                         observer.contains("unregisterOnSharedPreferenceChangeListener(this)") &&
-                        observer.contains("removeCallbacks(this.refresh)"));
+                        observer.contains("removeCallbacks(refresh)"));
     }
 
     private static boolean statLabelUsesAutosize(String layout, String id) {

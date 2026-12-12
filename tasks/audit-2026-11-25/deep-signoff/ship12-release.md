@@ -7,13 +7,12 @@ The pinned signer is unchanged. Local verification accepted the signed beta
 manifest, APK/SBOM checksums and strict artifact/license boundary; it did not
 verify hosted provenance. A tagged build must be verified independently.
 
-**Evidence availability (2026-12-02 test phase): blocked.** This worktree
-contains neither the signed APK nor the four linked reports and original
-final-suite transcripts. The report links point into ignored build output;
-no accessible original bundle is recorded here. The results and hashes below
-are historical records, not reverified results from this test phase. The
-original hash-matched APK and transcripts, together with the signed UI
-receipts, remain required for review. Fresh debug runs cannot replace them.
+**Evidence availability.** The 2026-12-02 test phase could not locate the
+bundle. On 2026-12-12 the four linked local reports were present and SHA-256
+matched the recorded candidate APK and the API 30 and 34 final instrumentation
+transcripts. The links point to ignored build output, not public archives.
+These are historical candidate receipts, not reruns or results for the
+[public 12b APK or current candidate](galaxy-install-review.md).
 
 The protected destination is `master`. It requires Development build,
 Connected Android tests, Validate locales, C++ analysis, Java analysis and

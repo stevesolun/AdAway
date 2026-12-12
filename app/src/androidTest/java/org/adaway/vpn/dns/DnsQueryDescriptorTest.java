@@ -67,7 +67,7 @@ public class DnsQueryDescriptorTest {
             }, 0L);
             query.getPollfd().revents = (short) android.system.OsConstants.POLLERR;
             assertTrue(query.isAnswered());
-            query.handleResponse();
+            query.handleResponse(new byte[65535]);
             assertTrue(socket.isClosed());
             assertFalse(query.getPollfd().fd.valid());
         }

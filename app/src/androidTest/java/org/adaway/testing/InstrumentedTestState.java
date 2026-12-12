@@ -27,6 +27,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class InstrumentedTestState {
     private static final int WORK_MANAGER_RESET_TIMEOUT_SECONDS = 30;
@@ -153,6 +154,12 @@ public final class InstrumentedTestState {
     }
 
     private static void forceSourceModelIdle(@NonNull SourceModel sourceModel) throws Exception {
+        // The previous run can still have a delayed terminal callback in the main queue.
+        // Invalidate it just as the next real full update would before simulating progress.
+        Field token = SourceModel.class.getDeclaredField("terminalIdleToken");
+        token.setAccessible(true);
+        ((AtomicInteger) token.get(sourceModel)).incrementAndGet();
+
         Field progressBuilderField = SourceModel.class.getDeclaredField("progressBuilder");
         progressBuilderField.setAccessible(true);
         SourceModel.MultiPhaseProgressBuilder progressBuilder =

@@ -7,6 +7,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.os.SystemClock;
 import android.view.View;
 import android.widget.EditText;
@@ -17,6 +18,7 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 
+import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.materialswitch.MaterialSwitch;
 
 import org.adaway.R;
@@ -25,6 +27,7 @@ import org.adaway.model.source.FilterListCatalog.CatalogEntry;
 import org.adaway.model.source.FilterListCategory;
 import org.adaway.testing.InstrumentedTestState;
 import org.adaway.ui.home.HomeActivity;
+import org.adaway.util.AppExecutors;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -36,6 +39,8 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 
@@ -72,6 +77,107 @@ public class DiscoverCatalogSelectionInstrumentedTest {
             InstrumentedTestState.resetForPassiveRootUi(this.context,
                     "legacy catalog selection cleanup");
         }
+    }
+
+    @Test
+    public void searchTypedWhileLoadingAppliesToFirstCatalogSnapshot() {
+        CountDownLatch release = new CountDownLatch(1);
+        AppExecutors.getInstance().diskIO().execute(() -> {
+            try {
+                if (!release.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+                    throw new AssertionError("Catalog load was not released");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(e);
+            }
+        });
+        String query = "not-a-catalog-entry.invalid";
+        try {
+            this.fragment = new DiscoverCatalogFragment();
+            this.scenario.onActivity(activity -> activity.getSupportFragmentManager()
+                    .beginTransaction().replace(R.id.nav_fragment_container, this.fragment)
+                    .commitNow());
+            search(query);
+        } finally {
+            release.countDown();
+        }
+        int total = FilterListCatalog.getAll().size();
+        waitForUi("loaded filtered catalog", activity -> {
+            TextView subtitle = activity.findViewById(R.id.catalogSubtitle);
+            return recycler(activity).getAdapter() != null && activity.getString(
+                    R.string.filter_catalog_showing_count, 0, total).contentEquals(subtitle.getText());
+        });
+        this.scenario.onActivity(activity -> {
+            assertEquals(0, recycler(activity).getAdapter().getItemCount());
+            assertEquals(query, ((EditText) activity.findViewById(R.id.searchEditText))
+                    .getText().toString());
+        });
+        search("");
+        this.scenario.onActivity(activity ->
+                assertEquals(total, recycler(activity).getAdapter().getItemCount()));
+    }
+
+    @Test
+    public void tappingCustomKeepsChecksButClearsPresetIdentity() {
+        List<CatalogEntry> defaults = FilterListCatalog.getDefaults();
+        seedRows(defaults);
+        this.scenario.onActivity(activity -> {
+            activity.findViewById(R.id.chipSafe).performClick();
+            assertEquals("safe", field("selectedPresetProfile"));
+            assertEquals(defaults.size(), ((Set<?>) field("selectedProfileUrls")).size());
+            activity.findViewById(R.id.chipCustom).performClick();
+            assertNull(field("selectedPresetProfile"));
+            assertTrue(((Set<?>) field("selectedProfileUrls")).isEmpty());
+        });
+        assertSelection(defaults.toArray(new CatalogEntry[0]));
+        assertMasterChecked(true);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void recycledWarningRowRestoresBadgeAndClearsCheckOnAlreadyAddedCard() {
+        CatalogEntry warning = new CatalogEntry("Warning", "https://legacy-selection.invalid/warn",
+                FilterListCategory.SOCIAL, false);
+        seedRows(Arrays.asList(warning, this.alpha));
+        this.scenario.onActivity(activity -> {
+            RecyclerView list = recycler(activity);
+            RecyclerView.Adapter<RecyclerView.ViewHolder> adapter =
+                    (RecyclerView.Adapter<RecyclerView.ViewHolder>) list.getAdapter();
+            RecyclerView.ViewHolder holder = adapter.createViewHolder(list, 0);
+            TextView badge = holder.itemView.findViewById(R.id.catalogItemBadge);
+            MaterialCardView card = holder.itemView.findViewById(R.id.catalogItemCard);
+            int regularText = badge.getCurrentTextColor();
+            ColorStateList regularTint = badge.getBackgroundTintList();
+            this.<Set<CatalogEntry>>field("selectedEntries").add(warning);
+            this.<Set<String>>field("existingUrls").add(this.alpha.url);
+            adapter.bindViewHolder(holder, 0);
+            assertTrue(card.isChecked());
+            assertEquals(activity.getColor(R.color.blocked), badge.getBackgroundTintList().getDefaultColor());
+            adapter.bindViewHolder(holder, 1);
+            assertFalse(card.isChecked());
+            assertFalse(card.isCheckable());
+            assertEquals(regularText, badge.getCurrentTextColor());
+            assertEquals(regularTint, badge.getBackgroundTintList());
+        });
+    }
+
+    @Test
+    public void cardTapBeforeSelectAllRebindDeselectsOnlyThatRow() {
+        awaitRow(0);
+        this.scenario.onActivity(activity -> {
+            MaterialCardView first = row(activity, 0).findViewById(R.id.catalogItemCard);
+            MaterialSwitch master = activity.findViewById(R.id.catalogSelectAllSwitch);
+            master.performClick();
+            assertTrue(master.isChecked());
+            assertTrue(first.performClick());
+            assertFalse(master.isChecked());
+            assertFalse(first.isChecked());
+            assertEquals(activity.getString(R.string.filter_catalog_row_not_selected, this.alpha.label),
+                    first.getContentDescription());
+        });
+        assertSelection(this.beta, this.gamma);
+        assertRowChecked(0, false);
     }
 
     @Test

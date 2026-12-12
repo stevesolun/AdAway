@@ -11,4 +11,7 @@
     <string name="notification_configuration_vpn_requested">נשלחה בקשה להפעלת ה־VPN. אפשר לבדוק במסך הבית אם ההגנה פעילה.</string>
     <string name="notification_vpn_channel_name">VPN</string>
     <string name="notification_vpn_channel_description">התראות ריצת VPN</string>
+    <string name="notification_vpn_permission_title">נדרש אישור לחיבור VPN</string>
+    <string name="notification_vpn_permission_text">כדי לחדש את ההגנה באמצעות VPN, יש לפתוח את AdAway.</string>
+    <string name="notification_configuration_vpn_permission">דרוש אישור ל־VPN. יש להפעיל הגנה ממסך הבית.</string>
 </resources>

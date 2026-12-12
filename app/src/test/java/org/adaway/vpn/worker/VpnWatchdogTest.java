@@ -27,6 +27,7 @@ public class VpnWatchdogTest {
         assertTrue(watchdog.socket.protectedByVpnService);
         assertTrue(watchdog.socket.sent);
         assertFalse(watchdog.socket.sentBeforeProtection);
+        assertTrue(watchdog.socket.isClosed());
     }
 
     @Test
@@ -40,6 +41,7 @@ public class VpnWatchdogTest {
             fail("Expected watchdog probe to fail when VPN socket protection fails.");
         } catch (VpnNetworkException expected) {
             assertFalse(watchdog.socket.sent);
+            assertTrue(watchdog.socket.isClosed());
         }
     }
 
@@ -52,7 +54,7 @@ public class VpnWatchdogTest {
         }
 
         @Override
-        DatagramSocket newDatagramSocket() {
+        public DatagramSocket newDatagramSocket() {
             return this.socket;
         }
     }

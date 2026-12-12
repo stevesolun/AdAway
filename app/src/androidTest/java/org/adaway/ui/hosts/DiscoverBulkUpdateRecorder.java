@@ -3,7 +3,7 @@ package org.adaway.ui.hosts;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-import org.adaway.db.dao.HostsSourceDao;
+import org.adaway.db.AppDatabase;
 import org.adaway.model.source.FilterListsDirectoryApi;
 
 import java.io.IOException;
@@ -13,21 +13,19 @@ import java.util.concurrent.atomic.AtomicInteger;
 /** Runs Discover's real bulk import against the fixture API; records the follow-up download. */
 public final class DiscoverBulkUpdateRecorder implements FilterListsSubscribeAllWorker.Dependencies,
         AutoCloseable {
-    private final HostsSourceDao sources;
     private final SharedPreferences cache;
     private final FilterListsDirectoryApi api;
     private final AtomicInteger updates = new AtomicInteger();
 
-    public DiscoverBulkUpdateRecorder(HostsSourceDao sources, SharedPreferences cache,
+    public DiscoverBulkUpdateRecorder(SharedPreferences cache,
             FilterListsDirectoryApi api) {
-        this.sources = sources;
         this.cache = cache;
         this.api = api;
         FilterListsSubscribeAllWorker.setDependenciesForTest(this);
     }
 
     @Override public FilterListsSubscribeAllWorker.SubscribeAllRecorder createRecorder(Context context) {
-        return FilterListsSubscribeAllWorker.SubscribeAllRecorder.create(sources);
+        return FilterListsSubscribeAllWorker.SubscribeAllRecorder.create(AppDatabase.getInstance(context));
     }
 
     @Override public FilterListsSubscribeAllWorker.DirectoryClient createDirectoryClient(Context context) {

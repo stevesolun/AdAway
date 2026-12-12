@@ -15,6 +15,53 @@
 
 Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
 
+### Kotlin migration: Android application, 2026-12-12
+
+Target: migrate the app-owned Android production code in `app/src/main` to Kotlin
+in independently tested steps. Do not rewrite third-party libraries, generated
+code, native tools or release scripts to hit a language quota.
+
+- [x] Replace the active packet proxy, server mapping and query lifecycle with
+  Kotlin. Keep the existing VPN worker, Room rules, and user settings compatible.
+- [x] Remove the unused alternate proxy and its sole dependency. Retain the
+  active provider routes and guard against logging private query names.
+- [x] Compare the Java and Kotlin builds on the same emulator and run the JVM,
+  Android VPN, build, lint and repository checks. See the
+  [DNS results and limits](audit-2026-11-25/deep-signoff/kotlin-dns.md).
+- [x] Migrate the remaining VPN worker, model, service and network lifecycle;
+  preserve consent, cache invalidation, reconnect and descriptor ownership.
+- [x] Move Home and filter management to Kotlin by feature, then remaining
+  screens, settings, application wiring, receivers and utilities. Retain
+  accessibility, selection, retry, rotation and saved-state tests.
+- [x] Migrate import, backup, updater and remaining models independently of
+  storage. Keep signing, parsing and cancellation checks passing.
+- [x] Migrate Room entities and DAOs using KSP. Verify the version 32 identity
+  for debug, release and directRelease and exercise the existing migration chain.
+- [x] Reproduce browser rules blocking entire sites. Fix mixed block and allow
+  lists, reject wildcard redirects and keep previous rules on unsupported input.
+  Test the data-only Room 32 to 33 migration and full-body retry on Android 14.
+- [x] Run both five-million-line VPN imports, plus local export without root.
+  [Migration report](audit-2026-11-25/deep-signoff/kotlin-android.md).
+- [x] Verify [signed 12b to 14b upgrade](audit-2026-11-25/deep-signoff/galaxy-install-review.md#revised-signed-14b).
+  Preserved VPN choice, personal rules and disabled sources; checked fresh DNS
+  decisions after manual resume and adding and removing an exception.
+- [ ] Validate the integrated beta through protected CI and verify the
+  independently downloaded release artifacts.
+
+### Galaxy installation and non-root VPN, 2026-12-12
+
+- [x] Verify the public 12b release separately from the older local build,
+  including the downloaded bytes, signer, signed manifest and attestations.
+- [x] Recheck with ESET on disposable devices. Record the limits and exact
+  binaries in the [Galaxy review](audit-2026-11-25/deep-signoff/galaxy-install-review.md).
+- [x] Test 13b signed upgrade and fresh install, explicit consent and recovery,
+  URL failure and retry, DNS on/off controls, and live tunnel checks.
+- [x] Repeat with 14b, including ESET file and app scans, the corrected
+  completion bar, a custom list and the rule preview with protection off.
+- [ ] S25-AV-001: resolve the actual Galaxy warning. No emulator scan closes it.
+- [ ] Complete release-matched physical smoke, UX review and protected release
+  verification. 13b is a local test build only.
+
 ### Frozen non-root release candidate: 13.5.12b
 
 - [x] Preserve filter checkmarks within the current Discover tab activity;
@@ -29,10 +76,9 @@ Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
   retry, checked-row scope and document regrant; 773 passed, 25 skipped,
   zero failed on each final Android 11/14 debug suite. The prior failed
   harness runs and their corrections are recorded separately.
-- [ ] Protected publication: checks on the final cumulative branch, reviewed
-  merge, signed tag and verification of the actual public download. Local
-  verification is not hosted provenance. Do not merge the ancestor PR as a
-  separate prerequisite.
+- [x] Protected publication: [merged #33](https://github.com/stevesolun/AdAway/pull/33);
+  [verified hosted assets](https://github.com/stevesolun/AdAway/actions/runs/46920294370).
+  The 2026-12-12 comparison records the separate public download hash.
 
 ### Local 13.5.11b: finite non-root beta exit
 

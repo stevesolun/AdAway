@@ -4,4 +4,5 @@
         domain="root"
         path="." />
     <exclude domain="sharedpref" path="pending_source_apply.xml" />
+    <exclude domain="sharedpref" path="vpn_recovery.xml" />
 </full-backup-content>

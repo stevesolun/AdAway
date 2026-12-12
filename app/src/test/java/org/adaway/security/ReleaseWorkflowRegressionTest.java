@@ -18,6 +18,21 @@ import static org.junit.Assume.assumeFalse;
 
 public class ReleaseWorkflowRegressionTest {
     @Test
+    public void releaseBodyDisclosesBetaLimitsBeforePublication() throws Exception {
+        String publish = step(read(".github/workflows/fork-release-apk.yml"),
+                "Create GitHub Release + upload APK");
+        int start = publish.indexOf("body: |");
+        int end = publish.indexOf("prerelease: ${{ steps.release_tag.outputs.prerelease }}");
+        assertTrue(start >= 0 && end > start);
+        String body = publish.substring(start, end);
+        assertTrue(body.contains("steps.release_tag.outputs.prerelease == 'true'"));
+        assertTrue(body.contains("Physical-device verification is deferred"));
+        assertTrue(body.contains("CHANGELOG.md"));
+        assertTrue(body.contains("build provenance"));
+        assertTrue(body.contains("Do not disable"));
+    }
+
+    @Test
     public void releaseIdentityWorkflowPinsTestedBuildTools() throws Exception {
         String identity = step(read(".github/workflows/fork-release-apk.yml"),
                 "Verify release APK identity");
@@ -91,7 +106,7 @@ public class ReleaseWorkflowRegressionTest {
         assertTrue(workflow.contains("--valid-days 14"));
         assertTrue(workflow.contains("--clobber \\\n            refresh/manifest.json refresh/manifest.json.sha256"));
         assertTrue(workflow.contains("gh attestation verify refresh/manifest.json.sha256"));
-        assertTrue(read("app/src/main/java/org/adaway/model/update/Manifest.java")
+        assertTrue(read("app/src/main/kotlin/org/adaway/model/update/Manifest.kt")
                 .contains("MAX_VALIDITY_SECONDS = 14L"));
     }
 

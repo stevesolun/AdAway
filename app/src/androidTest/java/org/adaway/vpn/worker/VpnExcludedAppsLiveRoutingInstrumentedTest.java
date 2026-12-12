@@ -66,7 +66,7 @@ import java.util.function.BooleanSupplier;
 @RunWith(AndroidJUnit4.class)
 @SdkSuppress(minSdkVersion = 29)
 public class VpnExcludedAppsLiveRoutingInstrumentedTest {
-    private static final String REDIRECT = "203.0.113.42";
+    private static final String REDIRECT = "9.9.9.9";
     private static final String[] HOSTS = {"example.com", "example.org"};
     private static final String[] PROBES = {"org.adaway.qa.exclusion.a", "org.adaway.qa.exclusion.b"};
     private static final String COMPONENT = "org.adaway.qa.exclusionprobe.ProbeActivity";

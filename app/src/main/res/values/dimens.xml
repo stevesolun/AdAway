@@ -6,5 +6,4 @@
     <!-- Dialog -->
     <dimen name="dialog_inner_padding">16dp</dimen>
     <dimen name="fab_list_bottom_clearance">96dp</dimen>
-    <dimen name="fab_list_side_clearance">96dp</dimen>
 </resources>

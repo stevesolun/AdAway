@@ -19,4 +19,5 @@
     <string name="notification_filterlists_channel_description">FilterLists import progress</string>
     <string name="notification_filterlists_subscribe_all_title">Subscribing to FilterLists</string>
     <string name="notification_filterlists_subscribe_all_done_title">FilterLists subscription finished</string>
+    <string name="notification_configuration_vpn_permission">VPN approval needed. Turn on protection from Home.</string>
 </resources>

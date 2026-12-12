@@ -22,42 +22,33 @@ public class LogSortActionContractTest {
     public void sortMenuActionRoutesToViewModelToggleAndResortsCurrentRows()
             throws Exception {
         String menu = readRepoFile("app/src/main/res/menu/log_menu.xml");
-        String activity = readRepoFile("app/src/main/java/org/adaway/ui/log/LogActivity.java");
-        String viewModel = readRepoFile("app/src/main/java/org/adaway/ui/log/LogViewModel.java");
+        String activity = readRepoFile("app/src/main/kotlin/org/adaway/ui/log/LogActivity.kt")
+                .replaceAll("\\s+", " ");
+        String viewModel = readRepoFile("app/src/main/kotlin/org/adaway/ui/log/LogViewModel.kt")
+                .replaceAll("\\s+", " ");
 
         assertTrue("DNS log menu must expose sort through the stable sort action id.",
                 menu.contains("android:id=\"@+id/sort\"") &&
                         menu.contains("android:title=\"@string/tcpdump_menu_sort\""));
         assertTrue("DNS log Activity must inflate the menu that contains the sort action.",
-                activity.contains("menuInflater.inflate(R.menu.log_menu, menu);"));
+                activity.contains("menuInflater.inflate(R.menu.log_menu, menu)"));
 
-        int sortBranch = activity.indexOf("if (item.getItemId() == R.id.sort)");
-        int toggleCall = activity.indexOf("this.mViewModel.toggleSort();", sortBranch);
-        int handledReturn = activity.indexOf("return true;", toggleCall);
         assertTrue("Sort menu selection must call the ViewModel sort toggle and consume the event.",
-                sortBranch >= 0 && sortBranch < toggleCall && toggleCall < handledReturn);
+                activity.contains("fun onOptionsItemSelected(item: MenuItem): Boolean { "
+                        + "when (item.itemId) { R.id.sort -> model.toggleSort() "
+                        + "R.id.delete -> model.clearLogs() "
+                        + "else -> return super.onOptionsItemSelected(item) } return true }"));
 
-        int toggleMethod = viewModel.indexOf("public void toggleSort()");
-        int toggleToAlphabetical = viewModel.indexOf("LogEntrySort.ALPHABETICAL", toggleMethod);
-        int toggleToTopLevelDomain = viewModel.indexOf("LogEntrySort.TOP_LEVEL_DOMAIN", toggleMethod);
-        int sortMethodCall = viewModel.indexOf(");", toggleToTopLevelDomain);
         assertTrue("Sort toggle must alternate between alphabetical and top-level-domain ordering.",
-                toggleMethod >= 0 &&
-                        toggleMethod < toggleToAlphabetical &&
-                        toggleToAlphabetical < toggleToTopLevelDomain &&
-                        toggleToTopLevelDomain < sortMethodCall);
+                viewModel.contains("fun toggleSort() { val next = if (sort == LogEntrySort.ALPHABETICAL) "
+                        + "{ LogEntrySort.TOP_LEVEL_DOMAIN } else { LogEntrySort.ALPHABETICAL } "
+                        + "sortDnsRequests(next) }"));
 
-        int sortMethod = viewModel.indexOf("private void sortDnsRequests(LogEntrySort sort)");
-        int copyEntries = viewModel.indexOf("new ArrayList<>(entries)", sortMethod);
-        int applyComparator = viewModel.indexOf("sortedEntries.sort(this.sort.comparator())",
-                copyEntries);
-        int postSorted = viewModel.indexOf("this.logEntries.setValue(sortedEntries)",
-                applyComparator);
         assertTrue("Sort action must re-sort the current rows and publish the sorted list.",
-                sortMethod >= 0 &&
-                        sortMethod < copyEntries &&
-                        copyEntries < applyComparator &&
-                        applyComparator < postSorted);
+                viewModel.contains("private fun sortDnsRequests(sort: LogEntrySort) { "
+                        + "this.sort = sort val entries = logEntries.value if (entries != null) { "
+                        + "val sortedEntries = ArrayList(entries) sortedEntries.sortWith(sort.comparator()) "
+                        + "logEntries.value = sortedEntries }"));
     }
 
     private static String readRepoFile(String relativePath) throws Exception {

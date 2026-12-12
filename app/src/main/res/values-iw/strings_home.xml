@@ -5,8 +5,16 @@
     <string name="blocked_hosts_label">חסום</string>
     <string name="allowed_hosts_label">מאופשר</string>
     <string name="redirect_hosts_label">מופנה</string>
+    <string name="home_session_blocks">בקשות DNS שנחסמו מאז ההפעלה: %1$s</string>
+    <string name="home_rule_counts">כללי סינון</string>
+    <string name="home_check_domain">בדיקת דומיין</string>
+    <string name="home_external_unavailable">אין אפליקציה שיכולה לפתוח את הדף הזה.</string>
+    <string name="home_subscriptions_preparing">הכנה להרשמה לרשימות סינון…</string>
+    <string name="home_subscription_progress">הרשמה לרשימות סינון: %1$d/%2$d (%3$d%%)</string>
+    <string name="home_schedule_progress">עדכון מתוזמן: %1$d/%2$d (%3$d%%)</string>
     <string name="home_protection_status_active">ההגנה פעילה</string>
     <string name="home_protection_status_inactive">ההגנה כבויה</string>
+    <string name="home_protection_status_after_upgrade">ההגנה נעצרה במהלך העדכון. כדי לחדש אותה, יש להפעיל את חסימת הפרסומות.</string>
     <string name="home_protection_status_vpn_waiting">ה־VPN מופעל וממתין לרשת</string>
     <string name="home_protection_status_vpn_disconnected">ה־VPN מופעל אך אינו מחובר</string>
     <string name="home_protection_control">חסימת פרסומות</string>
@@ -49,10 +57,10 @@
     <string name="adblock_pause_button_description">השהה/המשך חוסם פרסומות</string>
     <string name="scheduled_update_task_label">תזמון: %1$s</string>
     <string name="update_progress_percent">הושלמו %1$.1f%%</string>
-    <string name="update_progress_with_rules">הושלמו %1$.1f%%, נקלטו %2$,d כללים</string>
+    <string name="update_progress_with_rules">הושלמו %1$.1f%%, כללים שנקלטו: %2$,d</string>
     <string name="update_progress_finalizing">העדכון לקראת סיום</string>
-    <string name="update_progress_finalizing_with_rules">העדכון לקראת סיום, נקלטו %1$,d כללים</string>
-    <string name="update_progress_complete">ההגנה עודכנה</string>
+    <string name="update_progress_finalizing_with_rules">העדכון לקראת סיום, כללים שנקלטו: %1$,d</string>
+    <string name="update_progress_complete">רשימות הסינון עודכנו</string>
     <string name="update_progress_stopped">העדכון נעצר</string>
 
     <string name="leak_status_title">בדיקת עקיפה של סינון DNS</string>

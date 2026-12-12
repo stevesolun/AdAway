@@ -9,6 +9,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.adaway.model.error.HostError.DOWNLOAD_FAILED;
+import static org.adaway.model.error.HostError.UPDATE_IN_PROGRESS;
 
 import android.content.Context;
 import android.database.Cursor;
@@ -19,6 +20,7 @@ import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 
 import org.adaway.db.AppDatabase;
+import org.adaway.db.Migrations;
 import org.adaway.db.dao.HostEntryDao;
 import org.adaway.db.dao.HostListItemDao;
 import org.adaway.db.dao.HostsSourceDao;
@@ -31,12 +33,14 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -148,7 +152,94 @@ public class SourceModelHttpConditionalTest {
     }
 
     @Test
-    public void disableDuringDownloadDoesNotImportEnabledRowsFromStaleSnapshot() throws Exception {
+    public void failedRequestNeverPersistsSignedUrlOrPrivateExceptionDetails() throws Exception {
+        HostsSource source = hostsSourceDao.getById(FIRST_SOURCE_ID).orElseThrow();
+        source.setUrl(server.url("/signed.txt?token=private-token").toString());
+        source.setLabel(source.getUrl());
+        hostsSourceDao.update(source);
+        injectHttpClient(new OkHttpClient.Builder().addInterceptor(chain -> {
+            throw new IOException("private detail: " + chain.request().url());
+        }).build());
+
+        assertTargetedDownloadFailure();
+
+        assertEquals("Download failed",
+                hostsSourceDao.getById(FIRST_SOURCE_ID).orElseThrow().getLastDownloadError());
+        assertEquals(0, server.getRequestCount());
+    }
+
+    @Test
+    public void partialAndNoContentResponsesCannotReplaceCommittedFilters() throws Exception {
+        hostsSourceDao.updateSkippedCount(FIRST_SOURCE_ID, 6);
+        HostsSource before = hostsSourceDao.getById(FIRST_SOURCE_ID).orElseThrow();
+        String partial = "0.0.0.0 " + UPDATED_FIRST_HOST + "\n";
+        server.enqueue(new MockResponse().setResponseCode(206)
+                .setHeader("Content-Range", "bytes 0-" + (partial.length() - 1) + "/512")
+                .setHeader("ETag", "\"partial\"").setBody(partial));
+        server.enqueue(new MockResponse().setResponseCode(204).setHeader("ETag", "\"empty\""));
+
+        for (int code : new int[]{206, 204}) {
+            assertTargetedDownloadFailure();
+            HostsSource after = hostsSourceDao.getById(FIRST_SOURCE_ID).orElseThrow();
+            assertEquals("HTTP " + code, after.getLastDownloadError());
+            assertEquals(before.getEntityTag(), after.getEntityTag());
+            assertEquals(before.getLocalModificationDate(), after.getLocalModificationDate());
+            assertEquals(before.getOnlineModificationDate(), after.getOnlineModificationDate());
+            assertEquals(before.getSize(), after.getSize());
+            assertEquals(6, after.getSkippedCount());
+            assertEquals(ALLOWED, hostEntryDao.resolveEntry(UPDATED_FIRST_HOST).getType());
+        }
+    }
+
+    @Test
+    public void delayedCheckCannotPublishOverAnAlreadyCompletedDownload() throws Exception {
+        hostsSourceDao.applySourceSelection(SECOND_SOURCE_ID, false);
+        hostsSourceDao.updateModificationDates(FIRST_SOURCE_ID, null, null);
+        hostsSourceDao.updateEntityTag(FIRST_SOURCE_ID, null);
+        CountDownLatch requested = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ZonedDateTime now = ZonedDateTime.now(ZoneOffset.UTC).withNano(0);
+        server.setDispatcher(new Dispatcher() {
+            @Override public MockResponse dispatch(RecordedRequest request) throws InterruptedException {
+                if ("HEAD".equals(request.getMethod())) {
+                    requested.countDown();
+                    if (!release.await(12, TimeUnit.SECONDS)) return new MockResponse().setResponseCode(500);
+                    return new MockResponse().setHeader("Last-Modified",
+                            now.minusDays(2).format(DateTimeFormatter.RFC_1123_DATE_TIME));
+                }
+                return new MockResponse().setHeader("Last-Modified", now.format(DateTimeFormatter.RFC_1123_DATE_TIME))
+                        .setBody("0.0.0.0 " + UPDATED_FIRST_HOST + "\n");
+            }
+        });
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        Future<Boolean> check = executor.submit(sourceModel::checkForUpdate);
+        try {
+            assertTrue(requested.await(5, TimeUnit.SECONDS));
+            sourceModel.retrieveHostsSource(FIRST_SOURCE_ID);
+            HostsSource saved = hostsSourceDao.getById(FIRST_SOURCE_ID).orElseThrow();
+            assertNotNull(saved.getLocalModificationDate());
+            assertNotNull(saved.getOnlineModificationDate());
+            release.countDown();
+            try {
+                boolean available = check.get(5, TimeUnit.SECONDS);
+                fail("Superseded check published a result: " + available);
+            } catch (java.util.concurrent.ExecutionException expected) {
+                assertTrue(expected.getCause() instanceof HostErrorException);
+                assertEquals(UPDATE_IN_PROGRESS, ((HostErrorException) expected.getCause()).getError());
+            }
+            HostsSource after = hostsSourceDao.getById(FIRST_SOURCE_ID).orElseThrow();
+            assertEquals(saved.getOnlineModificationDate(), after.getOnlineModificationDate());
+            assertEquals(saved.getLocalModificationDate(), after.getLocalModificationDate());
+            assertEquals(BLOCKED, hostEntryDao.resolveEntry(UPDATED_FIRST_HOST).getType());
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+            executor.awaitTermination(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    public void disableDuringDownloadWithholdsReceiptAndKeepsThePreviousBody() throws Exception {
         CountDownLatch requested = new CountDownLatch(1);
         CountDownLatch respond = new CountDownLatch(1);
         server.setDispatcher(new Dispatcher() {
@@ -160,15 +251,15 @@ public class SourceModelHttpConditionalTest {
             }
         });
         ExecutorService executor = Executors.newSingleThreadExecutor();
-        Future<?> update = executor.submit(() -> {
-            sourceModel.retrieveHostsSource(FIRST_SOURCE_ID);
-            return null;
-        });
+        Future<String> update = executor.submit(() ->
+                sourceModel.retrieveHostsSourceWithReceipt(FIRST_SOURCE_ID));
         try {
             assertTrue(requested.await(5, TimeUnit.SECONDS));
             hostsSourceDao.applySourceSelection(FIRST_SOURCE_ID, false);
             respond.countDown();
-            update.get(10, TimeUnit.SECONDS);
+            assertNull(update.get(10, TimeUnit.SECONDS));
+            assertEquals(0, countRows(FIRST_SOURCE_ID, STAGING_GENERATION));
+            assertEquals("\"first-etag\"", hostsSourceDao.getById(FIRST_SOURCE_ID).orElseThrow().getEntityTag());
             assertEquals(ALLOWED, hostEntryDao.resolveEntry(UPDATED_FIRST_HOST).getType());
             try (Cursor cursor = writableDb().query(
                     "SELECT COUNT(*) FROM hosts_lists WHERE source_id = ? AND enabled = 1",
@@ -179,7 +270,9 @@ public class SourceModelHttpConditionalTest {
             assertEquals(1, countRows(FIRST_SOURCE_ID, ACTIVE_GENERATION));
             hostsSourceDao.applySourceSelection(FIRST_SOURCE_ID, true);
             sourceModel.syncHostEntries();
-            assertEquals(BLOCKED, hostEntryDao.resolveEntry(UPDATED_FIRST_HOST).getType());
+            assertEquals(BLOCKED, hostEntryDao.resolveEntry(FIRST_HOST).getType());
+            assertEquals(ALLOWED, hostEntryDao.resolveEntry(UPDATED_FIRST_HOST).getType());
+            assertScratchTableAbsent();
         } finally {
             respond.countDown();
             executor.shutdownNow();
@@ -188,7 +281,79 @@ public class SourceModelHttpConditionalTest {
     }
 
     @Test
+    public void stale304AndFailureCannotClearOrReplaceNewerMetadata() throws Exception {
+        server.setDispatcher(new Dispatcher() {
+            @Override public MockResponse dispatch(RecordedRequest request) {
+                boolean first = "/first.txt".equals(request.getPath());
+                int id = first ? FIRST_SOURCE_ID : SECOND_SOURCE_ID;
+                hostsSourceDao.updateEntityTag(id, "\"newer\"");
+                hostsSourceDao.updateDownloadError(id, "newer diagnostic");
+                return new MockResponse().setResponseCode(first ? 304 : 500);
+            }
+        });
+
+        for (int id : new int[]{FIRST_SOURCE_ID, SECOND_SOURCE_ID}) {
+            assertNull(sourceModel.retrieveHostsSourceWithReceipt(id));
+            HostsSource source = hostsSourceDao.getById(id).orElseThrow();
+            assertEquals("\"newer\"", source.getEntityTag());
+            assertEquals("newer diagnostic", source.getLastDownloadError());
+            assertEquals(1, countRows(id, ACTIVE_GENERATION));
+            assertEquals(0, countRows(id, STAGING_GENERATION));
+        }
+        assertEquals(2, server.getRequestCount());
+    }
+
+    @Test
+    public void batchReadsEachTargetWhenDueAndSkipsANowDisabledId() throws Exception {
+        server.setDispatcher(new Dispatcher() {
+            @Override public MockResponse dispatch(RecordedRequest request) {
+                hostsSourceDao.applySourceSelection(SECOND_SOURCE_ID, false);
+                return new MockResponse().setBody("0.0.0.0 " + UPDATED_FIRST_HOST + "\n");
+            }
+        });
+
+        sourceModel.retrieveHostsSources(Arrays.asList(FIRST_SOURCE_ID, SECOND_SOURCE_ID, FIRST_SOURCE_ID));
+        assertEquals(1, server.getRequestCount());
+        assertEquals(BLOCKED, hostEntryDao.resolveEntry(UPDATED_FIRST_HOST).getType());
+        assertEquals(ALLOWED, hostEntryDao.resolveEntry(SECOND_HOST).getType());
+        assertEquals(1, countRows(SECOND_SOURCE_ID, ACTIVE_GENERATION));
+        assertEquals("\"second-etag\"", hostsSourceDao.getById(SECOND_SOURCE_ID).orElseThrow().getEntityTag());
+        hostsSourceDao.applySourceSelection(SECOND_SOURCE_ID, true);
+        assertEquals(BLOCKED, hostEntryDao.resolveEntry(SECOND_HOST).getType());
+    }
+
+    @Test
+    public void changeToAlreadyStagedTargetAbortsTheBatchBeforePromotion() throws Exception {
+        server.setDispatcher(new Dispatcher() {
+            @Override public MockResponse dispatch(RecordedRequest request) {
+                if ("/second.txt".equals(request.getPath())) {
+                    hostsSourceDao.applySourceSelection(FIRST_SOURCE_ID, false);
+                }
+                return new MockResponse().setBody("0.0.0.0 " + UPDATED_FIRST_HOST + "\n");
+            }
+        });
+
+        try {
+            sourceModel.retrieveHostsSources(Arrays.asList(FIRST_SOURCE_ID, SECOND_SOURCE_ID));
+            fail("Stale staged data must not be acknowledged as a scheduled refresh");
+        } catch (HostErrorException stale) {
+            assertEquals(UPDATE_IN_PROGRESS, stale.getError());
+        }
+        assertEquals(2, server.getRequestCount());
+        assertEquals(0, countRows(FIRST_SOURCE_ID, STAGING_GENERATION));
+        assertEquals(0, countRows(SECOND_SOURCE_ID, STAGING_GENERATION));
+        assertEquals(0, countTableRows("root_host_entries_stage"));
+        assertEquals(ALLOWED, hostEntryDao.resolveEntry(FIRST_HOST).getType());
+        assertEquals(BLOCKED, hostEntryDao.resolveEntry(SECOND_HOST).getType());
+        hostsSourceDao.applySourceSelection(FIRST_SOURCE_ID, true);
+        assertEquals(BLOCKED, hostEntryDao.resolveEntry(FIRST_HOST).getType());
+        assertEquals(ALLOWED, hostEntryDao.resolveEntry(UPDATED_FIRST_HOST).getType());
+        assertScratchTableAbsent();
+    }
+
+    @Test
     public void notModifiedDoesNotRenewTheLastBodyFetchDate() throws Exception {
+        hostsSourceDao.updateSkippedCount(FIRST_SOURCE_ID, 5);
         ZonedDateTime previous = hostsSourceDao.getById(FIRST_SOURCE_ID).orElseThrow()
                 .getLocalModificationDate();
         server.enqueue(new MockResponse().setResponseCode(304));
@@ -197,17 +362,20 @@ public class SourceModelHttpConditionalTest {
 
         assertEquals(previous, hostsSourceDao.getById(FIRST_SOURCE_ID).orElseThrow()
                 .getLocalModificationDate());
+        assertEquals(5, hostsSourceDao.getById(FIRST_SOURCE_ID).orElseThrow().getSkippedCount());
         assertEquals("\"first-etag\"",
                 hostsSourceDao.getById(FIRST_SOURCE_ID).orElseThrow().getEntityTag());
     }
 
     @Test
     public void changedResponseWithoutEtagClearsPreviousValidator() throws Exception {
-        server.enqueue(new MockResponse().setBody("0.0.0.0 " + UPDATED_FIRST_HOST + "\n"));
+        hostsSourceDao.updateSkippedCount(FIRST_SOURCE_ID, 5);
+        server.enqueue(new MockResponse().setBody("0.0.0.0 " + UPDATED_FIRST_HOST + "\n<html>\n"));
 
         sourceModel.retrieveHostsSource(FIRST_SOURCE_ID);
 
         assertNull(hostsSourceDao.getById(FIRST_SOURCE_ID).orElseThrow().getEntityTag());
+        assertEquals(1, hostsSourceDao.getById(FIRST_SOURCE_ID).orElseThrow().getSkippedCount());
         assertEquals(BLOCKED, hostEntryDao.resolveEntry(UPDATED_FIRST_HOST).getType());
     }
 
@@ -269,6 +437,57 @@ public class SourceModelHttpConditionalTest {
         assertTrue(request.cacheControl().noCache());
         assertNull(request.header(IF_NONE_MATCH));
         assertNull(request.header(IF_MODIFIED_SINCE));
+    }
+
+    @Test
+    public void parserUpgradeRechecksTheBodyOnceBeforeTrustingUnchangedValidators() throws Exception {
+        hostsSourceDao.applySourceSelection(SECOND_SOURCE_ID, false);
+        HostsSource original = hostsSourceDao.getById(FIRST_SOURCE_ID).orElseThrow();
+        String modified = original.getOnlineModificationDate().format(DateTimeFormatter.RFC_1123_DATE_TIME);
+        Migrations.MIGRATION_32_33.migrate(writableDb());
+        assertEquals(BLOCKED, hostEntryDao.resolveEntry(FIRST_HOST).getType());
+        server.enqueue(new MockResponse().setHeader("Last-Modified", modified));
+        assertTrue(sourceModel.checkForUpdate());
+        assertEquals("HEAD", server.takeRequest(5, TimeUnit.SECONDS).getMethod());
+
+        server.enqueue(new MockResponse().setHeader("Last-Modified", modified)
+                .setHeader("ETag", original.getEntityTag())
+                .setBody(FIRST_HOST + "#%#//scriptlet('test')\n||" + UPDATED_FIRST_HOST + "^\n"));
+        assertTrue(sourceModel.checkAndRetrieveHostsSources());
+        RecordedRequest changed = server.takeRequest(5, TimeUnit.SECONDS);
+        assertEquals("GET", changed.getMethod());
+        assertNull(changed.getHeader(IF_NONE_MATCH));
+        assertNull(changed.getHeader(IF_MODIFIED_SINCE));
+        assertEquals(ALLOWED, hostEntryDao.resolveEntry(FIRST_HOST).getType());
+        assertEquals(BLOCKED, hostEntryDao.resolveEntry(UPDATED_FIRST_HOST).getType());
+        assertEquals(1, hostsSourceDao.getById(FIRST_SOURCE_ID).orElseThrow().getSkippedCount());
+
+        server.enqueue(new MockResponse().setResponseCode(304));
+        sourceModel.retrieveHostsSource(FIRST_SOURCE_ID);
+        RecordedRequest fresh = server.takeRequest(5, TimeUnit.SECONDS);
+        assertEquals(original.getEntityTag(), fresh.getHeader(IF_NONE_MATCH));
+        assertEquals(modified, fresh.getHeader(IF_MODIFIED_SINCE));
+        assertEquals(ALLOWED, hostEntryDao.resolveEntry(FIRST_HOST).getType());
+        assertEquals(BLOCKED, hostEntryDao.resolveEntry(UPDATED_FIRST_HOST).getType());
+    }
+
+    @Test
+    public void parserUpgradeKeepsRulesAndStaysDueOnFailureThenAcceptsTargetedRetry() throws Exception {
+        Migrations.MIGRATION_32_33.migrate(writableDb());
+        server.enqueue(new MockResponse().setResponseCode(503));
+        assertTargetedDownloadFailure();
+        assertNull(server.takeRequest(5, TimeUnit.SECONDS).getHeader(IF_NONE_MATCH));
+        assertNull(hostsSourceDao.getById(FIRST_SOURCE_ID).orElseThrow().getLocalModificationDate());
+        server.enqueue(new MockResponse().setBody("0.0.0.0 " + UPDATED_FIRST_HOST + "\n"));
+        sourceModel.retrieveHostsSource(FIRST_SOURCE_ID);
+        RecordedRequest retry = server.takeRequest(5, TimeUnit.SECONDS);
+        assertNull(retry.getHeader(IF_NONE_MATCH));
+        assertNull(retry.getHeader(IF_MODIFIED_SINCE));
+        assertNotNull(hostsSourceDao.getById(FIRST_SOURCE_ID).orElseThrow().getLocalModificationDate());
+        assertNull(hostsSourceDao.getById(SECOND_SOURCE_ID).orElseThrow().getLocalModificationDate());
+        assertEquals(ALLOWED, hostEntryDao.resolveEntry(FIRST_HOST).getType());
+        assertEquals(BLOCKED, hostEntryDao.resolveEntry(SECOND_HOST).getType());
+        assertEquals(BLOCKED, hostEntryDao.resolveEntry(UPDATED_FIRST_HOST).getType());
     }
 
     @Test
@@ -392,6 +611,7 @@ public class SourceModelHttpConditionalTest {
         hostListItemDao.clearSourceHosts(SECOND_SOURCE_ID);
         hostsSourceDao.clearProperties(FIRST_SOURCE_ID);
         hostsSourceDao.clearProperties(SECOND_SOURCE_ID);
+        hostsSourceDao.updateSkippedCount(SECOND_SOURCE_ID, 4);
         sourceModel.syncHostEntries();
         server.setDispatcher(new Dispatcher() {
             @Override
@@ -418,6 +638,7 @@ public class SourceModelHttpConditionalTest {
         assertTrue(hostsSourceDao.getById(SECOND_SOURCE_ID).orElseThrow().isEnabled());
         assertNull(hostsSourceDao.getById(SECOND_SOURCE_ID).orElseThrow()
                 .getLocalModificationDate());
+        assertEquals(4, hostsSourceDao.getById(SECOND_SOURCE_ID).orElseThrow().getSkippedCount());
         assertNotNull(hostsSourceDao.getById(FIRST_SOURCE_ID).orElseThrow()
                 .getLastDownloadError());
         assertScratchTableAbsent();

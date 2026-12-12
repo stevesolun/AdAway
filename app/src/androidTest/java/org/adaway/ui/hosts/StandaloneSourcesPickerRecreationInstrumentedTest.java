@@ -42,13 +42,13 @@ import androidx.work.WorkManager;
 
 import com.google.android.material.button.MaterialButton;
 
-import org.adaway.AdAwayApplication;
 import org.adaway.R;
 import org.adaway.db.AppDatabase;
 import org.adaway.db.entity.HostsSource;
 import org.adaway.helper.PreferenceHelper;
 import org.adaway.model.adblocking.AdBlockMethod;
-import org.adaway.model.source.SourceOperationCoordinator;
+import org.adaway.model.source.FileSourceImportWorker;
+import org.adaway.db.entity.ListType;
 import org.adaway.model.source.SourceUpdateService;
 import org.adaway.testing.InstrumentedTestState;
 import org.adaway.testing.VisibleTextAction;
@@ -71,6 +71,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 /** WF:LEG-002 / B9-EDIT-001: real DocumentsUI results, editor recreation and durable read grants. */
@@ -84,7 +85,6 @@ public class StandaloneSourcesPickerRecreationInstrumentedTest {
     private final Instrumentation inst = InstrumentationRegistry.getInstrumentation();
     private ActivityManager.AppTask task;
     private File fixture;
-    private SourceOperationCoordinator.Lease saveRefreshSlot;
 
     private enum Journey { CANCEL, DISCARD, SAVE }
 
@@ -96,20 +96,15 @@ public class StandaloneSourcesPickerRecreationInstrumentedTest {
     }
 
     @After public void cleanUp() throws Exception {
-        // A cancelled worker can still be unwinding. Keep it out of the importer through cleanup.
-        try (var slot = saveRefreshSlot) {
+        try {
+            if (task != null) task.finishAndRemoveTask();
+            inst.waitForIdleSync();
+            sourceRows(); // Drain any editor Save before cancelling its queued refresh.
+        } finally {
             try {
-                if (task != null) task.finishAndRemoveTask();
-                if (slot != null) {
-                    inst.waitForIdleSync();
-                    sourceRows(); // Drain any editor Save before cancelling its queued refresh.
-                }
+                InstrumentedTestState.resetForPassiveRootUi(context, "finish standalone picker");
             } finally {
-                try {
-                    InstrumentedTestState.resetForPassiveRootUi(context, "finish standalone picker");
-                } finally {
-                    removeFixture();
-                }
+                removeFixture();
             }
         }
     }
@@ -139,14 +134,7 @@ public class StandaloneSourcesPickerRecreationInstrumentedTest {
 
     @Test(timeout = 120_000)
     public void failedFileSaveRollsBackGrantThenRetrySurvivesDiscardAndReopen() throws Exception {
-        // Exercise the real enqueue, but keep its worker from importing unrelated subscriptions.
-        var operations = ((AdAwayApplication) context.getApplicationContext()).getSourceOperations();
-        saveRefreshSlot = operations.tryAcquire();
-        assertNotNull("Expected the refresh worker's update slot to be idle", saveRefreshSlot);
         exercisePicker(Journey.SAVE);
-        assertEquals("Successful Save must enqueue one source refresh", 1,
-                WorkManager.getInstance(context).getWorkInfosForUniqueWork(SourceUpdateService.WORK_NAME_NOW)
-                        .get(5, TimeUnit.SECONDS).size());
     }
 
     private void exercisePicker(Journey journey) throws Exception {
@@ -262,9 +250,14 @@ public class StandaloneSourcesPickerRecreationInstrumentedTest {
             if (journey != Journey.SAVE) {
                 inst.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
             }
-            HostsSourcesActivity returned = resumed(HostsSourcesActivity.class);
-            assertNotSame(sources, returned);
-            onMain(() -> {
+            if (uri != null) {
+                // Sources briefly resumes in the editor's orientation before Android relaunches
+                // it. Let that transition settle before opening another sheet on the owner.
+                resumed(HostsSourcesActivity.class);
+                inst.getUiAutomation().waitForIdle(600, 6_000);
+            }
+            withResumed(HostsSourcesActivity.class, returned -> {
+                assertNotSame(sources, returned);
                 assertEquals(taskId, returned.getTaskId());
                 assertSame(owner, sourcesOwner(returned));
                 assertTrue(returned.findViewById(R.id.hosts_sources_add).isShown());
@@ -275,11 +268,10 @@ public class StandaloneSourcesPickerRecreationInstrumentedTest {
                 assertEquals(Intent.ACTION_OPEN_DOCUMENT, pick.getAction());
                 assertTrue(pick.hasCategory(Intent.CATEGORY_OPENABLE));
                 assertEquals("*/*", pick.getType());
-                return null;
             });
             assertEquals("Only standalone Sources remains", 1, task.getTaskInfo().numActivities);
             if (journey == Journey.SAVE) {
-                assertSavedGrantSurvivesAnotherDraft(returned, uri, rows);
+                assertSavedGrantSurvivesAnotherDraft(uri, rows);
             } else {
                 assertEquals("An unsaved file draft must not change subscriptions", rows, sourceRows());
                 if (uri != null) {
@@ -345,8 +337,7 @@ public class StandaloneSourcesPickerRecreationInstrumentedTest {
         clickSave();
     }
 
-    private void assertSavedGrantSurvivesAnotherDraft(HostsSourcesActivity sources, Uri uri,
-                                                      Map<Integer, String> before) throws Exception {
+    private void assertSavedGrantSurvivesAnotherDraft(Uri uri, Map<Integer, String> before) throws Exception {
         var dao = AppDatabase.getInstance(context).hostsSourceDao();
         HostsSource saved = dao.getByUrl(uri.toString()).orElseThrow(() ->
                 new AssertionError("Retry closed the editor without saving the file source"));
@@ -355,8 +346,15 @@ public class StandaloneSourcesPickerRecreationInstrumentedTest {
         assertTrue(savedRows.entrySet().containsAll(before.entrySet()));
         assertEquals(DRAFT, saved.getLabel());
         assertTrue("Successful Save did not retain the read grant", hasReadGrant(uri));
+        assertFileRule("picker.example");
+        WorkManager work = WorkManager.getInstance(context);
+        assertEquals("Save must enqueue one document import", 1,
+                work.getWorkInfosByTag(FileSourceImportWorker.class.getName()).get(5, TimeUnit.SECONDS).size());
+        assertTrue("Local file import must not refresh network subscriptions",
+                work.getWorkInfosForUniqueWork(SourceUpdateService.WORK_NAME_NOW).get(5, TimeUnit.SECONDS).isEmpty());
 
-        assertTrue(onMain(() -> sources.findViewById(R.id.hosts_sources_add).performClick()));
+        withResumed(HostsSourcesActivity.class, sources ->
+                assertTrue(sources.findViewById(R.id.hosts_sources_add).performClick()));
         VisibleTextAction.click(context.getString(R.string.filter_add_custom));
         SourceEditActivity second = resumed(SourceEditActivity.class);
         String abandoned = "Another unsaved file draft";
@@ -366,13 +364,13 @@ public class StandaloneSourcesPickerRecreationInstrumentedTest {
         clickFixture();
         assertFileDraft(resumed(SourceEditActivity.class), abandoned, uri);
         inst.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
-        HostsSourcesActivity returned = resumed(HostsSourcesActivity.class);
+        resumed(HostsSourcesActivity.class);
         assertEquals("Discarding the second draft changed the saved rows", savedRows, sourceRows());
         assertTrue("Discard revoked the saved source's grant", hasReadGrant(uri));
 
         await("accessible saved source row", () -> {
             if (clickLabel(context.getPackageName(), saved.getLabel())) return true;
-            inst.runOnMainSync(() -> {
+            withResumed(HostsSourcesActivity.class, returned -> {
                 RecyclerView list = returned.findViewById(R.id.hosts_sources_list);
                 list.scrollBy(0, list.getHeight() / 2);
             });
@@ -383,6 +381,29 @@ public class StandaloneSourcesPickerRecreationInstrumentedTest {
         assertFileDraft(reopened, DRAFT, uri);
         assertEquals(savedRows, sourceRows());
         assertTrue("Reopened file source lost the persisted read grant", hasReadGrant(uri));
+
+        // A restored source may have the same URI without a persistent permission.
+        context.getContentResolver().releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        assertFalse(hasReadGrant(uri));
+        dao.updateDownloadError(saved.getId(), "Permission required");
+        Files.write(fixture.toPath(), "0.0.0.0 restored-picker.example\n".getBytes(StandardCharsets.UTF_8));
+        inst.runOnMainSync(() -> reopened.findViewById(R.id.file_location_text_view).performClick());
+        clickFixture();
+        assertFileDraft(resumed(SourceEditActivity.class), DRAFT, uri);
+        clickSave();
+        resumed(HostsSourcesActivity.class);
+        assertFileRule("restored-picker.example");
+        assertTrue("Reselection must restore durable access", hasReadGrant(uri));
+        assertNull(dao.getByUrl(uri.toString()).orElseThrow().getLastDownloadError());
+        assertEquals(savedRows, sourceRows());
+        assertTrue(work.getWorkInfosForUniqueWork(SourceUpdateService.WORK_NAME_NOW)
+                .get(5, TimeUnit.SECONDS).isEmpty());
+    }
+
+    private void assertFileRule(String host) {
+        var entries = AppDatabase.getInstance(context).hostEntryDao();
+        await("document import must publish " + host, () ->
+                entries.resolveEntry(host).getType() == ListType.BLOCKED);
     }
 
     private static OwnerProbe sourcesOwner(HostsSourcesActivity activity) {
@@ -408,6 +429,8 @@ public class StandaloneSourcesPickerRecreationInstrumentedTest {
         assertTrue("Picker navigation must not enqueue even a completed refresh",
                 work.getWorkInfosForUniqueWork(SourceUpdateService.WORK_NAME_NOW)
                         .get(5, TimeUnit.SECONDS).isEmpty());
+        assertTrue("An uncommitted draft must not import the file", work.getWorkInfosByTag(
+                FileSourceImportWorker.class.getName()).get(5, TimeUnit.SECONDS).isEmpty());
         assertTrue("No extra unnamed immediate refresh", work.getWorkInfosByTag(
                 SourceUpdateService.HostsSourcesImmediateUpdateWorker.class.getName())
                 .get(5, TimeUnit.SECONDS).isEmpty());
@@ -501,13 +524,19 @@ public class StandaloneSourcesPickerRecreationInstrumentedTest {
 
     private <T extends Activity> T resumed(Class<T> type) {
         AtomicReference<T> found = new AtomicReference<>();
-        await(type.getSimpleName() + " resumed with focus", () -> onMain(() -> {
-            ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).stream()
-                    .filter(type::isInstance).filter(Activity::hasWindowFocus).map(type::cast)
-                    .findFirst().ifPresent(found::set);
-            return found.get() != null;
-        }));
+        withResumed(type, found::set);
         return found.get();
+    }
+
+    private <T extends Activity> void withResumed(Class<T> type, Consumer<T> action) {
+        await(type.getSimpleName() + " resumed with focus", () -> onMain(() -> {
+            T current = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).stream()
+                    .filter(type::isInstance).filter(Activity::hasWindowFocus).map(type::cast)
+                    .findFirst().orElse(null);
+            if (current == null || current.isDestroyed() || current.isFinishing()) return false;
+            action.accept(current);
+            return true;
+        }));
     }
 
     private <T> T onMain(Callable<T> check) {

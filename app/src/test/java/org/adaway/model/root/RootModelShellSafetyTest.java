@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 
+import org.adaway.db.entity.HostsSource;
 import org.junit.Test;
 
 import java.nio.file.Files;
@@ -40,11 +41,14 @@ public class RootModelShellSafetyTest {
     }
 
     @Test
-    public void sourceMetadataCannotInjectHostsFileLines() {
-        String header = RootModel.sourceHeader("Custom\r\n192.0.2.1 injected.invalid",
-                "https://example.invalid/list\n192.0.2.2 another.invalid");
+    public void sourceMetadataCannotLeakPrivateLocationsOrInjectHostsFileLines() {
+        HostsSource source = new HostsSource();
+        source.setId(27);
+        source.setLabel("content://private/documents/list\r\n192.0.2.1 injected.invalid");
+        source.setUrl("https://example.invalid/list?token=secret\n192.0.2.2 another.invalid");
+        String header = RootModel.sourceHeader(source);
         assertFalse(header.contains("\n"));
         assertFalse(header.contains("\r"));
-        assertEquals(0, header.indexOf("# - "));
+        assertEquals("# - 27", header);
     }
 }

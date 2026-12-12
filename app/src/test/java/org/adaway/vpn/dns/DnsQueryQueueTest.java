@@ -97,23 +97,23 @@ public class DnsQueryQueueTest {
         }
 
         @Override
-        boolean isOlderThan(long timestamp) {
+        public boolean isOlderThan(long timestamp) {
             return this.createdAtSeconds < timestamp;
         }
 
         @Override
-        StructPollfd getPollfd() {
+        public StructPollfd getPollfd() {
             this.pollFdReads++;
             return null;
         }
 
         @Override
-        boolean isAnswered() {
+        public boolean isAnswered() {
             return true;
         }
 
         @Override
-        void handleResponse() {
+        public void handleResponse(byte[] buffer) {
             this.responseHandled = true;
         }
 

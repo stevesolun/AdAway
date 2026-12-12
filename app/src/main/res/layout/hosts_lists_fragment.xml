@@ -90,8 +90,7 @@
         android:clipToPadding="false"
         android:contentDescription="@string/lists_title"
         android:longClickable="true"
-        android:paddingBottom="@dimen/fab_list_bottom_clearance"
-        android:paddingEnd="@dimen/fab_list_side_clearance"
+        android:paddingBottom="@dimen/card_spacing"
         android:scrollbars="vertical"
         tools:layoutManager="androidx.appcompat.widget.LinearLayoutManager"
         tools:listitem="@layout/checkbox_list_entry" />

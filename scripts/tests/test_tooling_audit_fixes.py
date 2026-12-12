@@ -157,8 +157,8 @@ class ScannerTest(unittest.TestCase):
         self.assertNotIn("*.", markdown)
 
     def test_supported_subset_matches_current_app_constants_and_abp_pattern(self):
-        source = (ROOT / "app/src/main/java/org/adaway/model/source/SourceLoader.java").read_text()
-        constants = (ROOT / "app/src/main/java/org/adaway/util/Constants.java").read_text()
+        source = (ROOT / "app/src/main/kotlin/org/adaway/model/source/SourceLoader.kt").read_text()
+        constants = (ROOT / "app/src/main/kotlin/org/adaway/util/Constants.kt").read_text()
         for name, expected in (("BOGUS_IPV4", "0.0.0.0"),
                                ("LOCALHOST_IPV4", "127.0.0.1"),
                                ("LOCALHOST_IPV6", "::1")):

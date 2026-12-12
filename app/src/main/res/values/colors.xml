@@ -14,15 +14,15 @@
     <color name="status_green">#006400</color>
     <color name="home_protection_off_text">#FF9D95</color>
     <color name="home_protection_on_text">#86D99C</color>
-    <!-- Modern UI surfaces (glassmorphism) -->
-    <!-- Marine / royal deep blues (avoid near-black) -->
-    <color name="ui_bg">#061B3A</color>
-    <color name="ui_surface">#0B2A5A</color>
-    <color name="ui_glass">#331D4ED8</color>
-    <color name="ui_glass_stroke">#33FFFFFF</color>
-    <color name="ui_text_primary">#EAF0FF</color>
-    <color name="ui_text_secondary">#B8C3E6</color>
-    <!-- Deep navy blue gradient accents (NO PURPLE) -->
+    <color name="home_redirect_icon">#FFCA72</color>
+    <!-- Neutral surfaces keep the brand, warnings and active VPN distinct. -->
+    <color name="ui_bg">#111516</color>
+    <color name="ui_surface">#1E2426</color>
+    <color name="ui_glass">#1E2426</color>
+    <color name="ui_glass_stroke">#414A4D</color>
+    <color name="ui_text_primary">#F3F7F6</color>
+    <color name="ui_text_secondary">#BFCAC9</color>
+    <!-- Progress indicators -->
     <color name="ui_neon_start">#FF1E3A8A</color>
     <color name="ui_neon_mid">#FF0B2A5A</color>
     <color name="ui_neon_end">#FF061B3A</color>
@@ -32,13 +32,10 @@
     <!-- Redirect accent - DEEP RED like bird logo -->
     <color name="redirected">#FFD600</color>
     <!-- Common UI elements -->
-    <color name="selected_background">#331D4ED8</color>
+    <color name="selected_background">#384947</color>
     <color name="shortcut_background">#f5f5f5</color>
     <color name="card_spacer">#3F000000</color>
-    <!-- Cards -->
-    <color name="cardBackground">#FF424242</color>
-    <color name="cardEnabledBackground">#388E3C</color>
-    <color name="welcomeBackground">#061B3A</color>
+    <color name="welcomeBackground">@color/ui_bg</color>
     <!-- Notifications -->
     <color name="notification">#1D4ED8</color>
 </resources>

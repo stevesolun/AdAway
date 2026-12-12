@@ -12,6 +12,7 @@ import static org.junit.Assert.assertTrue;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Context;
+import android.database.sqlite.SQLiteException;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
@@ -55,6 +56,7 @@ import org.adaway.model.adblocking.AdBlockMethod;
 import org.adaway.model.adblocking.AdBlockModel;
 import org.adaway.model.source.SourceModel;
 import org.adaway.model.source.SourceOperationCoordinator;
+import org.adaway.model.source.FileSourceImportWorker;
 import org.adaway.model.source.SourceUpdateService;
 import org.adaway.testing.InstrumentedTestState;
 import org.adaway.ui.home.HomeActivity;
@@ -73,6 +75,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import okhttp3.MediaType;
@@ -239,6 +242,52 @@ public class SourceEditAddEditInstrumentedTest {
             waitForSourceMissing(EDIT_URL);
         } finally {
             prefs.edit().remove(savedKey).remove(draftKey).commit();
+        }
+    }
+
+    @Test(timeout = 120_000)
+    public void committedUrlReplacementCanRetryOnlyTheRebuildAfterRotation() throws Exception {
+        seedDownloadedSource(this.context);
+        SourceScheduleStore.save(this.context, DELETE_URL, SCHEDULE_WEEKLY, 1, 3, 0);
+        AtomicInteger syncs = new AtomicInteger();
+        Field model = AdAwayApplication.class.getDeclaredField("sourceModel");
+        model.setAccessible(true);
+        SourceModel interrupted = new SourceModel(this.context) {
+            @Override public void syncHostEntries() {
+                if (syncs.incrementAndGet() == 1) throw new SQLiteException("Test failed refresh");
+                super.syncHostEntries();
+            }
+        };
+        Field http = SourceModel.class.getDeclaredField("cachedHttpClient");
+        http.setAccessible(true);
+        http.set(interrupted, http.get(this.sourceModel));
+        model.set(this.application, interrupted);
+        Intent editor = new Intent(this.context, SourceEditActivity.class)
+                .putExtra(SourceEditActivity.SOURCE_ID, DELETE_SOURCE_ID);
+        try (ActivityScenario<SourceEditActivity> scenario = ActivityScenario.launch(editor)) {
+            SourceEditActivity activity = waitForActivity(SourceEditActivity.class);
+            waitForFieldText(activity, R.id.labelEditText, DELETE_LABEL);
+            SourceEditViewModel owner = editorModel(scenario);
+            saveSource(activity, EDIT_LABEL, EDIT_URL);
+            assertAccessibilityText(this.context.getString(R.string.source_edit_sync_failed));
+            assertEquals(SourceEditViewModel.Status.SYNC_FAILED, owner.getStatus().getValue());
+            assertEquals(DELETE_SOURCE_ID, waitForSource(EDIT_URL).getId());
+            assertFalse(this.context.getSharedPreferences(PREFS_SOURCE_SCHEDULES, Context.MODE_PRIVATE)
+                    .contains(SourceScheduleStore.KEY_SCHEDULE_PREFIX + DELETE_URL));
+            assertFalse("A committed URL change must still enqueue a refresh.",
+                    WorkManager.getInstance(this.context)
+                            .getWorkInfosForUniqueWork(SourceUpdateService.WORK_NAME_NOW)
+                            .get(5, TimeUnit.SECONDS).isEmpty());
+            scenario.recreate();
+            assertAccessibilityText(this.context.getString(R.string.source_edit_sync_failed));
+            clickAccessibilityText(this.context.getString(R.string.lists_state_retry));
+            awaitEditorClosed(scenario);
+            assertMutationSucceeded(owner);
+            assertEquals("Retry must run the failed sync even though the URL is now saved.", 2, syncs.get());
+            assertEquals(DELETE_SOURCE_ID, waitForSource(EDIT_URL).getId());
+        } finally {
+            model.set(this.application, this.sourceModel);
+            SourceScheduleStore.clear(this.context, DELETE_URL);
         }
     }
 
@@ -428,6 +477,8 @@ public class SourceEditAddEditInstrumentedTest {
             assertEquals(1, countListRowsForSource(DELETE_SOURCE_ID));
             assertNoPersistedRead(file);
             assertNoSourceRefresh();
+            // Finish the return rotation before the next activity starts on a new task.
+            rotateEditor(rotated);
         } finally {
             inst.removeMonitor(monitor);
         }
@@ -459,6 +510,8 @@ public class SourceEditAddEditInstrumentedTest {
         WorkManager work = WorkManager.getInstance(this.context);
         assertTrue("Unexpected source refresh", work.getWorkInfosForUniqueWork(
                 SourceUpdateService.WORK_NAME_NOW).get(5, TimeUnit.SECONDS).isEmpty());
+        assertTrue("Unexpected document import", work.getWorkInfosByTag(
+                FileSourceImportWorker.class.getName()).get(5, TimeUnit.SECONDS).isEmpty());
         assertTrue("Unexpected unnamed refresh", work.getWorkInfosByTag(
                 SourceUpdateService.HostsSourcesImmediateUpdateWorker.class.getName())
                 .get(5, TimeUnit.SECONDS).isEmpty());
@@ -1098,6 +1151,32 @@ public class SourceEditAddEditInstrumentedTest {
         assertTrue(edited.isAllowEnabled());
         assertFalse(edited.isRedirectEnabled());
         waitForSourceMissing(ADD_URL);
+    }
+
+    @Test(timeout = 60_000)
+    public void labelEditRepairsObsoleteDirectoryMetadataWithoutLosingTheCustomRules() throws Exception {
+        seedDownloadedSource(this.context);
+        runDatabaseWork(this.context, db -> {
+            HostsSource source = db.hostsSourceDao().getById(DELETE_SOURCE_ID).orElseThrow();
+            source.setFilterListId(12);
+            source.setFilterListName("Former subscription");
+            source.setFilterListSelectedUrl("https://old.example/previous");
+            db.hostsSourceDao().update(source);
+        });
+        Intent edit = new Intent(this.context, SourceEditActivity.class)
+                .putExtra(SourceEditActivity.SOURCE_ID, DELETE_SOURCE_ID);
+        try (ActivityScenario<SourceEditActivity> ignored = ActivityScenario.launch(edit)) {
+            SourceEditActivity activity = waitForActivity(SourceEditActivity.class);
+            waitForFieldText(activity, R.id.labelEditText, DELETE_LABEL);
+            saveSource(activity, EDIT_LABEL, DELETE_URL);
+            waitForSourceLabel(DELETE_URL, EDIT_LABEL);
+            HostsSource renamed = waitForSource(DELETE_URL);
+            assertNull(renamed.getFilterListId());
+            assertNull(renamed.getFilterListName());
+            assertNull(renamed.getFilterListSelectedUrl());
+            assertEquals(1, countListRowsForSource(DELETE_SOURCE_ID));
+            assertNoSourceRefresh();
+        }
     }
 
     @Test(timeout = 120_000)

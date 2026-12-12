@@ -26,6 +26,12 @@ public class UpdateStoreTest {
     }
 
     @Test
+    public void directUpdatesRequireExactlyOnePinnedSigner() {
+        assertEquals(UpdateStore.UNKNOWN, UpdateStore.fromCertificateDigests(
+                Set.of(TEST_CERT, "34".repeat(32)), true, TEST_CERT));
+    }
+
+    @Test
     public void upstreamKeyDoesNotBypassConfiguredDirectReleasePin() {
         assertEquals(UpdateStore.UNKNOWN, UpdateStore.fromCertificateDigests(
                 Set.of(UpdateStore.ADAWAY.sign), true, TEST_CERT));

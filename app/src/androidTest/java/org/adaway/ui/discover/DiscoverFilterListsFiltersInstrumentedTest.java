@@ -6,8 +6,10 @@ import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.graphics.Rect;
+import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.EditText;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -70,6 +72,54 @@ public class DiscoverFilterListsFiltersInstrumentedTest {
                     .commit();
             AppDatabase.getInstance(context).hostsSourceDao().deleteAll();
             InstrumentedTestState.resetForPassiveRootUi(context, "tear down FilterLists filters");
+        }
+    }
+
+    @Test
+    public void accessibleDescriptionSearchAndRowLabelsSurviveRecreation() throws Exception {
+        String query = "  BrOwSeR-OnLy  ";
+        String name = "Regional Browser Unsupported";
+        try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
+            scenario.onActivity(activity -> activity.navigateTo(R.id.nav_discover));
+            waitForAdapterIds(scenario, 101, 102, 103, 104);
+            scenario.onActivity(activity -> {
+                EditText search = activity.findViewById(R.id.filterlistsSearchEditText);
+                AccessibilityNodeInfo node = search.createAccessibilityNodeInfo();
+                try {
+                    assertTrue(node.isEditable() && node.isEnabled());
+                    assertEquals(activity.getString(R.string.filter_search_hint),
+                            node.getHintText().toString());
+                    assertTrue(node.getActionList().contains(
+                            AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT));
+                } finally {
+                    node.recycle();
+                }
+                Bundle arguments = new Bundle();
+                arguments.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, query);
+                assertTrue(search.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments));
+            });
+            waitForAdapterIds(scenario, 102);
+            scenario.recreate();
+            waitForAdapterIds(scenario, 102);
+            waitForVisibleFilterName(scenario, name);
+            scenario.onActivity(activity -> {
+                EditText search = activity.findViewById(R.id.filterlistsSearchEditText);
+                assertEquals(query, search.getText().toString());
+                RecyclerView rows = activity.findViewById(R.id.filterlistsRecyclerView);
+                RecyclerView.ViewHolder holder = rows.findViewHolderForAdapterPosition(0);
+                assertNotNull(holder);
+                View row = holder.itemView;
+                String details = activity.getString(R.string.filter_support_domains);
+                String state = activity.getString(R.string.source_status_browser_rules) + ". " + details;
+                assertTrue(((TextView) row.findViewById(R.id.filterlistsItemDesc))
+                        .getText().toString().contains(details));
+                assertEquals(activity.getString(R.string.filterlists_source_row_description, name, state),
+                        row.getContentDescription());
+                assertEquals(activity.getString(R.string.filterlists_source_select_description, name),
+                        row.findViewById(R.id.filterlistsItemSelectionCheckBox).getContentDescription());
+                assertEquals(activity.getString(R.string.filterlists_source_toggle_description, name),
+                        row.findViewById(R.id.filterlistsItemSwitch).getContentDescription());
+            });
         }
     }
 

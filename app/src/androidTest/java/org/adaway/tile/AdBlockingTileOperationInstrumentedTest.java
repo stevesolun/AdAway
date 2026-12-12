@@ -58,6 +58,19 @@ public class AdBlockingTileOperationInstrumentedTest {
     }
 
     @Test
+    public void unknownAppliedStateShowsInactiveWithoutDispatch() {
+        onMain(() -> {
+            this.model.setApplied(true);
+            assertEquals(STATE_ACTIVE, this.service.publishedState);
+            this.model.setApplied(null);
+            assertEquals(STATE_INACTIVE, this.service.publishedState);
+            assertFalse(this.operations.isBusy());
+            assertTrue(this.tasks.isEmpty());
+            assertEquals(0, this.model.applies + this.model.reverts);
+        });
+    }
+
+    @Test
     public void heldExternalLeaseRejectsEnableAndShowsUnavailable() {
         assertExternalLeaseRejects(false);
     }
@@ -188,10 +201,10 @@ public class AdBlockingTileOperationInstrumentedTest {
     private final class RecordingTile extends AdBlockingTileService {
         int publishedState = -1;
 
-        @Override AdBlockModel getModel() { return model; }
-        @Override SourceOperationCoordinator getSourceOperations() { return operations; }
-        @Override Executor getCommandExecutor() { return executor; }
-        @Override void publishTileState(int state) { this.publishedState = state; }
+        @Override protected AdBlockModel getModel() { return model; }
+        @Override protected SourceOperationCoordinator getSourceOperations() { return operations; }
+        @Override protected Executor getCommandExecutor() { return executor; }
+        @Override protected void publishTileState(int state) { this.publishedState = state; }
     }
 
     private final class RecordingModel extends AdBlockModel {
@@ -201,7 +214,7 @@ public class AdBlockingTileOperationInstrumentedTest {
         boolean uncheckedFailure;
 
         RecordingModel(Context context) { super(context); }
-        void setApplied(boolean applied) { this.applied.setValue(applied); }
+        void setApplied(Boolean applied) { this.applied.setValue(applied); }
         @Override public AdBlockMethod getMethod() { return AdBlockMethod.VPN; }
         @Override public void apply() throws HostErrorException {
             this.applies++;

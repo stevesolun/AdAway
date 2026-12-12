@@ -16,15 +16,15 @@ public class SystemReceiverContractTest {
 
     @Test
     public void packageReplaceReceiverRepairsScheduledWorkFromPreferences() throws IOException {
-        String receiver = read("app/src/main/java/org/adaway/broadcast/UpdateReceiver.java");
+        String receiver = read("app/src/main/kotlin/org/adaway/broadcast/UpdateReceiver.kt");
         String sourceUpdate = read(
-                "app/src/main/java/org/adaway/model/source/SourceUpdateService.java");
-        String apkUpdate = read("app/src/main/java/org/adaway/model/update/ApkUpdateService.java");
+                "app/src/main/kotlin/org/adaway/model/source/SourceUpdateService.kt");
+        String apkUpdate = read("app/src/main/kotlin/org/adaway/model/update/ApkUpdateService.kt");
         String filterSetUpdate = read(
-                "app/src/main/java/org/adaway/ui/hosts/FilterSetUpdateService.java");
+                "app/src/main/kotlin/org/adaway/ui/hosts/FilterSetUpdateService.kt");
 
         assertTrue("Package replace receiver must guard on MY_PACKAGE_REPLACED.",
-                receiver.contains("ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())"));
+                receiver.contains("intent?.action == ACTION_MY_PACKAGE_REPLACED"));
         assertTrue("Package replace receiver must repair hosts update work.",
                 receiver.contains("SourceUpdateService.syncPreferences(context)"));
         assertTrue("Package replace receiver must repair APK update work.",
@@ -33,11 +33,11 @@ public class SystemReceiverContractTest {
                 receiver.contains("FilterSetUpdateService.syncPreferences(context)"));
 
         assertTrue("Hosts update preference repair must be public for receivers.",
-                sourceUpdate.contains("public static void syncPreferences(Context context)"));
+                sourceUpdate.replaceAll("\\s+", " ").contains("@JvmStatic fun syncPreferences(context: Context)"));
         assertTrue("APK update preference repair must be public for receivers.",
-                apkUpdate.contains("public static void syncPreferences(Context context)"));
+                apkUpdate.contains("fun syncPreferences(context: Context)"));
         boolean hasFilterSetSync = filterSetUpdate.contains(
-                "public static void syncPreferences(@NonNull Context context)")
+                "fun syncPreferences(context: Context)")
                 && filterSetUpdate.contains("FilterSetStore.ensureGlobalDefaults(context)")
                 && filterSetUpdate.contains("FilterSetStore.isGlobalScheduleEnabled(context)")
                 && filterSetUpdate.contains("enable(context)")

@@ -40,6 +40,27 @@ public class LogAdapterActionsInstrumentedTest {
     }
 
     @Test
+    public void invalidDnsNamesDisableAddsButKeepPersonalRemovalAndResetOnRebind() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            Fixture f = new Fixture();
+            f.bindAndCheck(null, "valid.example");
+            f.adapter.submitList(null);
+            f.adapter.submitList(Collections.singletonList(new LogEntry("printer", ListType.BLOCKED, true)));
+            f.adapter.onBindViewHolder(f.holder, 0);
+            for (ImageView icon : new ImageView[]{f.holder.binding.allowImageView, f.holder.binding.redirectionImageView}) {
+                assertFalse(icon.isEnabled());
+                assertFalse(icon.isClickable());
+                assertFalse(icon.performClick());
+                assertEquals(f.context.getString(R.string.log_invalid_rule), icon.getContentDescription());
+            }
+            assertTrue(f.holder.binding.blockImageView.performClick());
+            assertEquals("remove", f.callback.action);
+            assertEquals("printer", f.callback.host);
+            f.bindAndCheck(null, "valid-again.example");
+        });
+    }
+
+    @Test
     public void inheritedDecisionsAreTintedButCannotRemoveRules() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
             Fixture f = new Fixture();

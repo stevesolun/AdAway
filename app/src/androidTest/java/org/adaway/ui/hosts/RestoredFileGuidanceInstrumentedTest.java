@@ -27,39 +27,36 @@ import org.adaway.db.dao.HostsSourceDao;
 import org.adaway.db.entity.HostsSource;
 import org.adaway.helper.PreferenceHelper;
 import org.adaway.model.adblocking.AdBlockMethod;
-import org.adaway.testing.InstrumentedTestState;
+import org.adaway.testing.SourceDatabaseRule;
 import org.adaway.testing.UiEvidence;
 import org.adaway.testing.VisibleTextAction;
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** A restored document address is not an OS read grant; show the recovery instruction in full. */
 @RunWith(AndroidJUnit4.class)
 @SdkSuppress(minSdkVersion = 29)
 public class RestoredFileGuidanceInstrumentedTest {
+    @Rule public final SourceDatabaseRule database = new SourceDatabaseRule();
     private static final String LABEL = "Restored local hosts file";
     private static final long TIMEOUT_MS = 15_000;
     private final Context context = ApplicationProvider.getApplicationContext();
-    private final List<HostsSource> previouslyEnabled = new ArrayList<>();
     private HostsSourceDao sources;
     private File fixture;
     private Uri document;
 
     @Before public void prepare() throws Exception {
-        InstrumentedTestState.resetForPassiveRootUi(context, "prepare restored file guidance");
         PreferenceHelper.setAbBlockMethod(context, AdBlockMethod.VPN);
         sources = AppDatabase.getInstance(context).hostsSourceDao();
-        previouslyEnabled.addAll(sources.getEnabled());
-        for (HostsSource source : previouslyEnabled) sources.setSourceEnabled(source.getId(), false);
         File directory = context.getExternalMediaDirs()[0];
         assertNotNull("Primary shared storage is required", directory);
         fixture = File.createTempFile("adaway-restored-guidance-", ".txt", directory);
@@ -76,14 +73,14 @@ public class RestoredFileGuidanceInstrumentedTest {
         restored.setUrl(document.toString());
         restored.setEnabled(true);
         sources.insert(restored);
+        HostsSource other = new HostsSource();
+        other.setLabel("Second local hosts file");
+        other.setUrl("content://org.adaway.test.hosts/second.txt");
+        other.setEnabled(false);
+        sources.insert(other);
     }
 
     @After public void cleanUp() throws Exception {
-        InstrumentedTestState.resetForPassiveRootUi(context, "finish restored file guidance");
-        if (sources != null) {
-            if (document != null) sources.getByUrl(document.toString()).ifPresent(sources::delete);
-            for (HostsSource source : previouslyEnabled) sources.setSourceEnabled(source.getId(), true);
-        }
         if (fixture != null) Files.deleteIfExists(fixture.toPath());
     }
 
@@ -109,17 +106,21 @@ public class RestoredFileGuidanceInstrumentedTest {
                     failure.contains("ACTION_OPEN_DOCUMENT"));
 
             AtomicBoolean rendered = new AtomicBoolean();
+            AtomicInteger candidate = new AtomicInteger();
             deadline = SystemClock.uptimeMillis() + TIMEOUT_MS;
             while (!rendered.get() && SystemClock.uptimeMillis() < deadline) {
                 scenario.onActivity(activity -> {
                     RecyclerView list = activity.findViewById(R.id.hosts_sources_list);
                     if (list.getAdapter() == null || list.getAdapter().getItemCount() == 0) return;
-                    int position = list.getAdapter().getItemCount() - 1;
+                    int position = candidate.get() % list.getAdapter().getItemCount();
                     list.scrollToPosition(position);
                     RecyclerView.ViewHolder row = list.findViewHolderForAdapterPosition(position);
                     if (row == null) return;
                     TextView label = row.itemView.findViewById(R.id.sourceLabel);
-                    if (label == null || !LABEL.contentEquals(label.getText())) return;
+                    if (label == null || !LABEL.contentEquals(label.getText())) {
+                        candidate.incrementAndGet();
+                        return;
+                    }
                     TextView error = row.itemView.findViewById(R.id.sourceDownloadError);
                     if (error == null || !error.isShown() || error.getLayout() == null) return;
                     String expected = activity.getString(R.string.source_edit_file_grant_denied);

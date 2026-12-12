@@ -29,6 +29,7 @@ import org.adaway.db.dao.HostEntryDao;
 import org.adaway.db.dao.HostListItemDao;
 import org.adaway.db.dao.HostsSourceDao;
 import org.adaway.db.entity.HostsSource;
+import org.adaway.db.entity.ListType;
 import org.adaway.model.root.RootModel;
 import org.adaway.ui.hosts.FilterSetStore;
 import org.adaway.util.Hostnames;
@@ -137,12 +138,14 @@ public class SourceLoaderPerformanceTest {
     private AppDatabase db;
     private HostsSource source;
     private HostListItemDao hostListItemDao;
+    private boolean previousGlobalEnabled;
     private HostEntryDao hostEntryDao;
     private HostsSourceDao hostsSourceDao;
 
     @Before
     public void setUp() throws Exception {
         this.context = ApplicationProvider.getApplicationContext();
+        this.previousGlobalEnabled = FilterSetStore.isGlobalScheduleEnabled(this.context);
         FilterSetStore.setGlobalEnabled(this.context, false);
         this.context.deleteDatabase(DB_NAME);
         this.db = Room.databaseBuilder(this.context, AppDatabase.class, DB_NAME)
@@ -170,6 +173,7 @@ public class SourceLoaderPerformanceTest {
             this.db.close();
         }
         if (this.context != null) {
+            FilterSetStore.setGlobalEnabled(this.context, this.previousGlobalEnabled);
             this.context.deleteDatabase(DB_NAME);
         }
     }
@@ -296,6 +300,69 @@ public class SourceLoaderPerformanceTest {
         assertWithinOptionalBudget(arguments, ARG_SCALE_SYNC_BUDGET_MS, syncMs);
         assertWithinOptionalBudget(arguments, ARG_SCALE_ROOT_WRITE_BUDGET_MS,
                 rootWrite.elapsedMs);
+    }
+
+    @Test
+    public void vpnImportSkipsRootCopiesAndResolvesFromThePublishedGeneration() throws Exception {
+        Bundle arguments = InstrumentationRegistry.getArguments();
+        int totalLines = getPositiveIntArgument(arguments, "adawayPerfVpnLines", 2_000);
+        assertTrue("The mixed fixture needs all formats", totalLines >= 20);
+        ScaleFixture fixture = ScaleFixture.forTotalLines(totalLines);
+        SupportSQLiteDatabase writable = this.db.getOpenHelper().getWritableDatabase();
+        SqlUpdateDeduper deduper = new SqlUpdateDeduper(writable, false);
+        AtomicLong accepted = new AtomicLong();
+        long started = SystemClock.elapsedRealtime();
+        try {
+            int skipped = new SourceLoader(this.source, GENERATION).parse(
+                    new GeneratedRulesReader(fixture), this.hostListItemDao,
+                    writable, accepted::addAndGet, deduper);
+            assertEquals(fixture.skippedRules, skipped);
+            assertEquals(fixture.insertedRows, accepted.get());
+        } finally {
+            deduper.drop();
+        }
+        long parsed = SystemClock.elapsedRealtime();
+        assertEquals(fixture.runtimeRows, scalarLong(
+                "SELECT COUNT(*) FROM hosts_lists WHERE source_id = ? AND generation = ?", SOURCE_ID, GENERATION));
+        assertEquals(0L, scalarLong("SELECT COUNT(*) FROM root_host_entries_stage"));
+        this.hostsSourceDao.updateSizeForGeneration(SOURCE_ID, GENERATION);
+        assertEquals(ListType.ALLOWED, this.hostEntryDao.getTypeForHost("ads0.example.com"));
+        setActiveGeneration(GENERATION);
+        this.hostsSourceDao.updateActiveRuleStats(SOURCE_ID);
+        long published = SystemClock.elapsedRealtime();
+        this.hostEntryDao.rebuildVpnRuntime(writable);
+        long synced = SystemClock.elapsedRealtime();
+        assertEquals(fixture.runtimeRows, this.hostEntryDao.getActiveRuntimeRuleCountNow());
+        assertEquals(0L, scalarLong("SELECT COUNT(*) FROM root_host_entries"));
+        if (fixture.runtimeRows > HostEntryDao.MATERIALIZED_RUNTIME_CACHE_MAX_ROWS) {
+            assertEquals(0L, scalarLong("SELECT COUNT(*) FROM host_entries"));
+        }
+
+        // Query the DAO directly so a warm VPN LRU cannot mask an incorrect publication.
+        long[] lookupNs = new long[500];
+        for (int i = 0; i < lookupNs.length; i++) {
+            int seed = i * 104729;
+            String host = switch (i % 5) {
+                case 0 -> "ads" + seed % fixture.exactHostRules + ".example.com";
+                case 1 -> "child.tracker" + seed % fixture.abpSuffixRules + ".example.net";
+                case 2 -> "child.dns" + seed % fixture.dnsmasqSuffixRules + ".example.org";
+                case 3 -> "child.surge" + seed % fixture.surgeSuffixRules + ".example.io";
+                default -> "clean" + seed + ".example.org";
+            };
+            long start = SystemClock.elapsedRealtimeNanos();
+            ListType actual = this.hostEntryDao.getTypeForHost(host);
+            lookupNs[i] = SystemClock.elapsedRealtimeNanos() - start;
+            assertEquals(host, i % 5 == 4 ? ListType.ALLOWED : ListType.BLOCKED, actual);
+        }
+        assertEquals(ListType.ALLOWED, this.hostEntryDao.getTypeForHost("child.ads0.example.com"));
+        assertEquals(ListType.REDIRECTED, this.hostEntryDao.getTypeForHost("redirect0.example.dev"));
+        assertEquals("8.8.8.1", this.hostEntryDao.resolveEntry("redirect0.example.dev").getRedirection());
+        java.util.Arrays.sort(lookupNs);
+        System.out.println("VpnScaleBenchmark lines=" + totalLines + " accepted=" + accepted.get()
+                + " activeRows=" + fixture.runtimeRows + " parseMs=" + (parsed - started)
+                + " validateAndPublishMs=" + (published - parsed) + " syncMs=" + (synced - published)
+                + " lookupCount=" + lookupNs.length + " medianUs=" + lookupNs[249] / 1000
+                + " p95Us=" + lookupNs[474] / 1000 + " maxUs=" + lookupNs[499] / 1000);
     }
 
     @Test

@@ -125,7 +125,7 @@ public class UpdateProgressTrackingInstrumentedTest {
         }
 
         @Override
-        Cursor queryDownload(DownloadManager downloadManager, DownloadManager.Query query) {
+        protected Cursor queryDownload(DownloadManager downloadManager, DownloadManager.Query query) {
             return row(DownloadManager.STATUS_SUCCESSFUL);
         }
     }
@@ -136,7 +136,7 @@ public class UpdateProgressTrackingInstrumentedTest {
         }
 
         @Override
-        Cursor queryDownload(DownloadManager downloadManager, DownloadManager.Query query) {
+        protected Cursor queryDownload(DownloadManager downloadManager, DownloadManager.Query query) {
             return null;
         }
     }
@@ -147,7 +147,7 @@ public class UpdateProgressTrackingInstrumentedTest {
         }
 
         @Override
-        Cursor queryDownload(DownloadManager downloadManager, DownloadManager.Query query) {
+        protected Cursor queryDownload(DownloadManager downloadManager, DownloadManager.Query query) {
             return row(DownloadManager.STATUS_PAUSED);
         }
     }
