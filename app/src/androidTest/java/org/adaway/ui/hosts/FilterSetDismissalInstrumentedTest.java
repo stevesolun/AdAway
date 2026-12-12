@@ -8,7 +8,9 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Instrumentation;
+import android.app.UiAutomation;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
@@ -20,6 +22,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowInsets;
+import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.EditText;
 
 import androidx.test.core.app.ActivityScenario;
@@ -52,10 +55,12 @@ import org.junit.runner.RunWith;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -150,24 +155,7 @@ public class FilterSetDismissalInstrumentedTest {
                     await(screen, "keyboard shown", a -> edit.hasWindowFocus()
                             && edit.hasFocus() && edit.getRootWindowInsets().isVisible(WindowInsets.Type.ime()));
                     screen.onActivity(a -> edit.setText(DRAFT));
-                    // Android 17 can report visible insets before the IME finishes showing.
-                    input.getUiAutomation().waitForIdle(500, 5_000);
-                    screen.onActivity(a -> {
-                        assertTrue(edit.hasWindowFocus() && edit.hasFocus());
-                        assertTrue(edit.getRootWindowInsets().isVisible(WindowInsets.Type.ime()));
-                        assertEquals(DRAFT, edit.getText().toString());
-                    });
-                    input.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
-                    await(screen, "first Back only hides keyboard", a -> edit.hasWindowFocus()
-                            && !edit.getRootWindowInsets().isVisible(WindowInsets.Type.ime())
-                            && DRAFT.contentEquals(edit.getText()));
-                    // Insets can flip before the IME finishes handling Back on Android 16.
-                    input.getUiAutomation().waitForIdle(500, 5_000);
-                    screen.onActivity(a -> {
-                        assertTrue(edit.hasWindowFocus());
-                        assertTrue(!edit.getRootWindowInsets().isVisible(WindowInsets.Type.ime()));
-                        assertEquals(DRAFT, edit.getText().toString());
-                    });
+                    hideKeyboardWithBack(screen, edit);
                 }
                 dismiss(screen, edit, exit);
             }
@@ -198,6 +186,50 @@ public class FilterSetDismissalInstrumentedTest {
                         view -> dialog[0] = view.getRootView());
                 dismiss(screen, dialog[0], exit);
             }
+        }
+    }
+
+    private void hideKeyboardWithBack(ActivityScenario<HomeActivity> screen, EditText edit)
+            throws TimeoutException {
+        UiAutomation ui = input.getUiAutomation();
+        AccessibilityServiceInfo info = ui.getServiceInfo();
+        int originalFlags = info.flags;
+        try {
+            info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+            ui.setServiceInfo(info);
+            waitFor("keyboard window shown", () -> keyboardWindowMatches(ui, true));
+            ui.waitForIdle(500, 5_000);
+            screen.onActivity(a -> {
+                assertTrue(edit.hasWindowFocus() && edit.hasFocus());
+                assertTrue(edit.getRootWindowInsets().isVisible(WindowInsets.Type.ime()));
+                assertEquals(DRAFT, edit.getText().toString());
+            });
+            input.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+            // On Android 17 the insets can be hidden while the IME still owns Back.
+            waitFor("keyboard window gone", () -> keyboardWindowMatches(ui, false));
+            ui.waitForIdle(500, 5_000);
+            screen.onActivity(a -> {
+                assertTrue(edit.hasWindowFocus());
+                assertTrue(!edit.getRootWindowInsets().isVisible(WindowInsets.Type.ime()));
+                assertEquals(DRAFT, edit.getText().toString());
+            });
+        } finally {
+            info.flags = originalFlags;
+            ui.setServiceInfo(info);
+        }
+    }
+
+    private static boolean keyboardWindowMatches(UiAutomation ui, boolean shown) {
+        List<AccessibilityWindowInfo> windows = ui.getWindows();
+        try {
+            boolean keyboard = false, appFocused = false;
+            for (AccessibilityWindowInfo window : windows) {
+                keyboard |= window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD;
+                appFocused |= window.getType() == AccessibilityWindowInfo.TYPE_APPLICATION && window.isFocused();
+            }
+            return appFocused && keyboard == shown;
+        } finally {
+            for (AccessibilityWindowInfo window : windows) window.recycle();
         }
     }
 
