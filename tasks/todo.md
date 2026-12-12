@@ -15,6 +15,18 @@
 
 Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
 
+### Galaxy installation and non-root VPN, 2026-12-12
+
+- [x] Verify the public 12b release separately from the older local build,
+  including the downloaded bytes, signer, signed manifest and attestations.
+- [x] Recheck with ESET on disposable devices. Record the limits and exact
+  binaries in the [Galaxy review](audit-2026-11-25/deep-signoff/galaxy-install-review.md).
+- [x] Test 13b signed upgrade and fresh install, explicit consent and recovery,
+  URL failure and retry, DNS on/off controls, and live tunnel checks.
+- [ ] S25-AV-001: resolve the actual Galaxy warning. No emulator scan closes it.
+- [ ] Complete release-matched physical smoke, UX review and protected release
+  verification. 13b is a local test build only.
+
 ### Frozen non-root release candidate: 13.5.12b
 
 - [x] Preserve filter checkmarks within the current Discover tab activity;
@@ -29,10 +41,9 @@ Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
   retry, checked-row scope and document regrant; 773 passed, 25 skipped,
   zero failed on each final Android 11/14 debug suite. The prior failed
   harness runs and their corrections are recorded separately.
-- [ ] Protected publication: checks on the final cumulative branch, reviewed
-  merge, signed tag and verification of the actual public download. Local
-  verification is not hosted provenance. Do not merge the ancestor PR as a
-  separate prerequisite.
+- [x] Protected publication: [merged #33](https://github.com/stevesolun/AdAway/pull/33);
+  [verified hosted assets](https://github.com/stevesolun/AdAway/actions/runs/46920294370).
+  The 2026-12-12 comparison records the separate public download hash.
 
 ### Local 13.5.11b: finite non-root beta exit
 

@@ -90,7 +90,15 @@ Both modes block at the DNS level — no content injection, no HTTPS inspection.
 2. Download its `AdAway_<version>.apk` asset and read its upgrade notes.
 3. **Already using this fork?** Install the APK over your existing app if the signing key matches. Do not uninstall a working copy just to update it.
 4. **Switching from upstream or a differently signed build?** Android cannot install this APK over it. Before uninstalling, export the rules and sources you want to keep to a file outside the app. Uninstalling removes app data. The JSON backup does not include preferences.
-5. Open the APK on your device and allow "Install unknown apps" for the installer if prompted. For a new installation, choose VPN and approve Android's consent prompt. Use **More → Backup & Restore** to restore a compatible backup, then update the sources.
+5. Only proceed if you trust the source and your device permits the installation. For a new installation, choose **Local VPN** and tap **Start protection**. Use **More → Backup & Restore** to restore a compatible backup, then update the sources.
+
+**If an antivirus or download warning appears, stop.** Do not turn off security
+features or make an exception for the app. Check the version and the SHA-256
+of the file against the release. A matching checksum identifies the file; it
+does not establish that the file is safe. A blocked link and a detection on an
+APK are different issues. Include the release URL, warning source and detection
+name, when available, in a [report](https://github.com/stevesolun/AdAway/issues).
+Do not share your DNS history, backup or device identifiers.
 
 ### Requirements
 
@@ -422,7 +430,9 @@ for the inputs and final release-readiness aggregation.
 
 1. Open the app — the onboarding screen appears.
 2. Auto-detection checks root availability. If root is unavailable, VPN mode is pre-selected; rooted devices can choose Root mode or VPN mode.
-3. Tap **Start protecting** and approve Android's VPN consent dialog if requested.
+3. Tap **Start protection**. Android may ask for permission to create a VPN.
+   AdAway filters DNS on your device. This can replace another active VPN;
+   it does not hide your IP address. Cancel if you need to keep your existing VPN.
 4. On Home, enabled filters that have never downloaded start downloading automatically,
    including the seeded defaults. Existing custom lists and disabled selections are preserved.
 5. Wait for the download and apply to finish before relying on filter protection.
@@ -641,6 +651,8 @@ Responses are cached with a 24-hour TTL. No API key required.
 | `RECEIVE_BOOT_COMPLETED` | Restart VPN / hosts protection on device reboot |
 | `FOREGROUND_SERVICE` | Background subscribe-all worker notification |
 | `POST_NOTIFICATIONS` | Update completion notifications (Android 13+) |
+| `REQUEST_INSTALL_PACKAGES` | Direct APK builds only: request Android's installer for a verified update. Not required for DNS filtering. |
+| `REQUEST_DELETE_PACKAGES` | Adware scanner: open Android's uninstall confirmation for an app you select. |
 | Launcher package visibility query | Adware scanner — list launchable installed apps |
 | `BIND_VPN_SERVICE` | Local VPN mode (non-root) |
 
@@ -659,7 +671,7 @@ Root mode additionally requires `su` access to write `/etc/hosts`.
 | Filter list not updating | Follow [Source Update Feedback](#source-update-feedback) to inspect and retry the failed source |
 | App crashes on subscribe | Reopen the app and retry; report repeated failures through [this fork's issues](https://github.com/stevesolun/AdAway/issues) |
 | Can't install over official AdAway | Different signing key. Follow the [backup and installation steps](#download-apk-quickest) before removing anything. |
-| "Install unknown apps" blocked | Android Settings → Apps → Special app access → Install unknown apps |
+| Download or installation blocked | Stop and check the warning source. See [installation safety](#download-apk-quickest). |
 | Domain Checker result is unexpected | See [Check If a Domain Is Blocked](#check-if-a-domain-is-blocked) for result meanings and allow-rule controls |
 | Some text stays in English | Turning off **Force English** follows your system language; strings without a translation still use English. |
 

@@ -1287,19 +1287,15 @@ public class FilterSetSaveApplyInstrumentedTest {
         AccessibilityNodeInfo current = AccessibilityNodeInfo.obtain(node);
         try {
             while (current != null) {
-                if (current.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                        || (current.isClickable()
-                        && current.performAction(AccessibilityNodeInfo.ACTION_CLICK))) {
-                    return true;
-                }
-                if (tapNodeCenter(current)) {
-                    return true;
+                // Popup labels can move during entrance. Prefer their clickable menu row.
+                if (current.isClickable() && current.isEnabled()) {
+                    return current.performAction(AccessibilityNodeInfo.ACTION_CLICK);
                 }
                 AccessibilityNodeInfo parent = current.getParent();
                 current.recycle();
                 current = parent;
             }
-            return false;
+            return tapNodeCenter(node);
         } finally {
             if (current != null) {
                 current.recycle();

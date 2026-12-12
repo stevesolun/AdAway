@@ -7,13 +7,14 @@
     <string name="nav_sources">Sources</string>
     <string name="nav_more">More</string>
     <!-- Onboarding strings -->
-    <string name="onboarding_title">Choose protection method</string>
-    <string name="onboarding_vpn_title">VPN Mode</string>
-    <string name="onboarding_vpn_desc">Works on all devices. No root required.</string>
-    <string name="onboarding_root_title">Root Mode</string>
-    <string name="onboarding_root_desc">Fastest blocking. Requires root access.</string>
-    <string name="onboarding_start_button">START PROTECTING</string>
-    <string name="onboarding_method_accessibility">%1$s. %2$s. %3$s.</string>
+    <string name="onboarding_title">Choose how to block ads</string>
+    <string name="onboarding_vpn_title">Local VPN</string>
+    <string name="onboarding_vpn_desc">Filter DNS requests on this device. No root needed.</string>
+    <string name="onboarding_root_title">Root access</string>
+    <string name="onboarding_root_desc">Update the system hosts file on a rooted device.</string>
+    <string name="onboarding_vpn_notice">Android asks for VPN access so AdAway can check domain names against your filters. This replaces any active VPN and does not hide your IP address.</string>
+    <string name="onboarding_start_button">Start protection</string>
+    <string name="onboarding_method_accessibility">%1$s. %2$s %3$s.</string>
     <string name="onboarding_method_selected">Selected</string>
     <string name="onboarding_method_not_selected">Not selected</string>
     <!-- More fragment section labels -->

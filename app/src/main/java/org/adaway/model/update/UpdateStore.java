@@ -72,7 +72,7 @@ public enum UpdateStore {
                 if (info.signingInfo == null) {
                     return UNKNOWN;
                 }
-                signatures = info.signingInfo.hasMultipleSigners()
+                signatures = BuildConfig.DIRECT_APK_UPDATES_ENABLED || info.signingInfo.hasMultipleSigners()
                         ? info.signingInfo.getApkContentsSigners()
                         : info.signingInfo.getSigningCertificateHistory();
             } else {
@@ -116,7 +116,7 @@ public enum UpdateStore {
         if (directRelease) {
             String expected = configuredCertificate.replaceAll("[:\\s]", "")
                     .toUpperCase(Locale.ROOT);
-            return expected.matches("[0-9A-F]{64}") && digests.contains(expected)
+            return digests.size() == 1 && expected.matches("[0-9A-F]{64}") && digests.contains(expected)
                     ? ADAWAY : UNKNOWN;
         }
         return digests.contains(ADAWAY.sign) ? ADAWAY : UNKNOWN;

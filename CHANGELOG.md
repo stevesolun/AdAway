@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Request VPN consent only after **Start protection**. The chooser explains local DNS filtering and the effect on other VPNs in English and Hebrew.
+- Keep preset feedback above the bottom navigation.
+- Require a single matching current signing certificate for direct APK updates, in line with release verification.
+
+## 13.5.12b
+
 Candidate scope and recorded validation: [13.5.12b release record](tasks/audit-2026-11-25/deep-signoff/ship12-release.md).
 
 - Preserve Discover's checked rows across tabs; see [batch selection](README.md#add-a-filter-list-from-filterlistscom).

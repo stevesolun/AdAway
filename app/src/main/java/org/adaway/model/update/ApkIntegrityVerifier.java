@@ -96,12 +96,10 @@ final class ApkIntegrityVerifier {
             @NonNull Set<String> archiveDigests,
             @NonNull Set<String> installedDigests,
             @NonNull String expectedSigningCertificateSha256) {
-        if (!archiveDigests.contains(normalizeSha256(expectedSigningCertificateSha256))) {
-            return false;
-        }
-        Set<String> matches = new HashSet<>(archiveDigests);
-        matches.retainAll(installedDigests);
-        return !matches.isEmpty();
+        String expected = normalizeSha256(expectedSigningCertificateSha256);
+        return expected.matches("[0-9a-f]{64}")
+                && archiveDigests.size() == 1 && archiveDigests.contains(expected)
+                && archiveDigests.equals(installedDigests);
     }
 
     private static void copy(@NonNull InputStream inputStream, @NonNull OutputStream outputStream)
@@ -149,11 +147,8 @@ final class ApkIntegrityVerifier {
             if (packageInfo.signingInfo == null) {
                 return new HashSet<>();
             }
-            if (packageInfo.signingInfo.hasMultipleSigners()) {
-                signatures = packageInfo.signingInfo.getApkContentsSigners();
-            } else {
-                signatures = packageInfo.signingInfo.getSigningCertificateHistory();
-            }
+            // Direct releases pin the current signer, not a predecessor in the lineage.
+            signatures = packageInfo.signingInfo.getApkContentsSigners();
         } else {
             signatures = packageInfo.signatures;
         }

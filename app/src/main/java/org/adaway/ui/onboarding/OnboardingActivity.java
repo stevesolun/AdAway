@@ -7,13 +7,13 @@ import android.content.Intent;
 import android.net.VpnService;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.view.View;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 
-import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.topjohnwu.superuser.Shell;
 
@@ -34,9 +34,8 @@ import org.adaway.util.log.SentryLog;
  * Replaces the 3-screen WelcomeActivity wizard with a single card-based chooser.
  * Auto-selects VPN when device does not have root.
  *
- * The launcher intent is set to this Activity in AndroidManifest.xml. HomeActivity
- * checks if the method is UNDEFINED and redirects here on its own if somehow reached
- * before onboarding completes.
+ * HomeActivity redirects here when the method is undefined. Choosing the local VPN
+ * must not request Android's VPN slot until the user explicitly starts protection.
  */
 public class OnboardingActivity extends AppCompatActivity {
     public static final String EXTRA_SKIP_AUTO_DETECT =
@@ -51,10 +50,6 @@ public class OnboardingActivity extends AppCompatActivity {
     private AdBlockMethod selectedMethod = AdBlockMethod.UNDEFINED;
     private boolean finishAfterVpnAuthorization;
 
-    // Card color resources
-    private int cardNormalColor;
-    private int cardSelectedColor;
-
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         setTheme(R.style.Theme_AdAway_NoActionBar_Content);
@@ -64,8 +59,6 @@ public class OnboardingActivity extends AppCompatActivity {
         this.binding = ActivityOnboardingBinding.inflate(getLayoutInflater());
         setContentView(this.binding.getRoot());
 
-        this.cardNormalColor = getResources().getColor(R.color.cardBackground, null);
-        this.cardSelectedColor = getResources().getColor(R.color.cardEnabledBackground, null);
         if (savedInstanceState != null) {
             this.selectedMethod = AdBlockMethod.fromCode(
                     savedInstanceState.getInt(STATE_SELECTED_METHOD, AdBlockMethod.UNDEFINED.toCode()));
@@ -81,7 +74,7 @@ public class OnboardingActivity extends AppCompatActivity {
                     }
                 });
 
-        this.binding.onboardingVpnCard.setOnClickListener(v -> trySelectVpn());
+        this.binding.onboardingVpnCard.setOnClickListener(v -> preselectVpn());
         this.binding.onboardingRootCard.setOnClickListener(v -> trySelectRoot());
         this.binding.onboardingStartButton.setOnClickListener(v -> startProtecting());
         updateMethodCards();
@@ -119,23 +112,9 @@ public class OnboardingActivity extends AppCompatActivity {
         }).start();
     }
 
-    private void trySelectVpn() {
-        this.finishAfterVpnAuthorization = false;
-        Intent prepareIntent = VpnService.prepare(this);
-        if (prepareIntent == null) {
-            // VPN already authorized
-            onVpnSelected();
-        } else {
-            this.prepareVpnLauncher.launch(prepareIntent);
-        }
-    }
-
     private void preselectVpn() {
         SentryLog.recordBreadcrumb("Onboarding: VPN preselected");
         this.selectedMethod = AdBlockMethod.VPN;
-        this.binding.onboardingVpnCard.setCardBackgroundColor(this.cardSelectedColor);
-        this.binding.onboardingRootCard.setCardBackgroundColor(this.cardNormalColor);
-        this.binding.onboardingStartButton.setEnabled(true);
         updateMethodCards();
     }
 
@@ -156,12 +135,7 @@ public class OnboardingActivity extends AppCompatActivity {
 
     private void onVpnSelected() {
         SentryLog.recordBreadcrumb("Onboarding: VPN selected");
-        this.selectedMethod = AdBlockMethod.VPN;
-        this.binding.onboardingVpnCard.setCardBackgroundColor(this.cardSelectedColor);
-        this.binding.onboardingRootCard.setCardBackgroundColor(this.cardNormalColor);
-        this.binding.onboardingStartButton.setEnabled(true);
-        updateMethodCards();
-        if (this.finishAfterVpnAuthorization) {
+        if (this.finishAfterVpnAuthorization && this.selectedMethod == AdBlockMethod.VPN) {
             this.finishAfterVpnAuthorization = false;
             finishOnboarding(AdBlockMethod.VPN);
         }
@@ -171,8 +145,6 @@ public class OnboardingActivity extends AppCompatActivity {
         // VPN permission denied — check if always-on is blocking
         this.finishAfterVpnAuthorization = false;
         this.selectedMethod = AdBlockMethod.UNDEFINED;
-        this.binding.onboardingVpnCard.setCardBackgroundColor(this.cardNormalColor);
-        this.binding.onboardingStartButton.setEnabled(false);
         updateMethodCards();
         checkAlwaysOnVpn();
     }
@@ -180,16 +152,11 @@ public class OnboardingActivity extends AppCompatActivity {
     private void onRootSelected() {
         SentryLog.recordBreadcrumb("Onboarding: Root selected");
         this.selectedMethod = AdBlockMethod.ROOT;
-        this.binding.onboardingRootCard.setCardBackgroundColor(this.cardSelectedColor);
-        this.binding.onboardingVpnCard.setCardBackgroundColor(this.cardNormalColor);
-        this.binding.onboardingStartButton.setEnabled(true);
         updateMethodCards();
     }
 
     private void onRootDenied() {
         this.selectedMethod = AdBlockMethod.UNDEFINED;
-        this.binding.onboardingRootCard.setCardBackgroundColor(this.cardNormalColor);
-        this.binding.onboardingStartButton.setEnabled(false);
         updateMethodCards();
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.welcome_root_missing_title)
@@ -225,13 +192,13 @@ public class OnboardingActivity extends AppCompatActivity {
         boolean rootSelected = this.selectedMethod == AdBlockMethod.ROOT;
 
         this.binding.onboardingStartButton.setEnabled(vpnSelected || rootSelected);
-        this.binding.onboardingVpnCard.setCardBackgroundColor(
-                vpnSelected ? this.cardSelectedColor : this.cardNormalColor);
-        this.binding.onboardingRootCard.setCardBackgroundColor(
-                rootSelected ? this.cardSelectedColor : this.cardNormalColor);
-
+        this.binding.onboardingVpnNotice.setVisibility(rootSelected ? View.GONE : View.VISIBLE);
         this.binding.onboardingVpnCard.setChecked(vpnSelected);
         this.binding.onboardingRootCard.setChecked(rootSelected);
+        int accent = getColor(R.color.home_protection_on_text);
+        int outline = getColor(R.color.ui_glass_stroke);
+        this.binding.onboardingVpnCard.setStrokeColor(vpnSelected ? accent : outline);
+        this.binding.onboardingRootCard.setStrokeColor(rootSelected ? accent : outline);
         this.binding.onboardingVpnCard.setContentDescription(getString(
                 R.string.onboarding_method_accessibility,
                 getString(R.string.onboarding_vpn_title),

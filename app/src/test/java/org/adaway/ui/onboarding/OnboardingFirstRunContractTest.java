@@ -27,14 +27,14 @@ public class OnboardingFirstRunContractTest {
         assertTrue("No-root auto-detect must preselect VPN without launching permission.",
                 getMethodBody(onboarding, "autoDetectAndPreselectMethod")
                         .contains("preselectVpn();") &&
-                        !getMethodBody(onboarding, "autoDetectAndPreselectMethod")
-                                .contains("trySelectVpn();"));
+                        onboarding.contains("onboardingVpnCard.setOnClickListener(v -> preselectVpn())") &&
+                        !getMethodBody(onboarding, "preselectVpn").contains("VpnService.prepare"));
         assertTrue("Preselected VPN must update selection state and enable Start.",
                 onboarding.contains("private void preselectVpn()") &&
                         getMethodBody(onboarding, "preselectVpn")
                                 .contains("this.selectedMethod = AdBlockMethod.VPN") &&
-                        getMethodBody(onboarding, "preselectVpn")
-                                .contains("onboardingStartButton.setEnabled(true)") &&
+                        getMethodBody(onboarding, "updateMethodCards")
+                                .contains("onboardingStartButton.setEnabled(vpnSelected || rootSelected)") &&
                         getMethodBody(onboarding, "preselectVpn")
                                 .contains("updateMethodCards();"));
         assertTrue("Starting VPN protection must request Android VPN consent before completion.",

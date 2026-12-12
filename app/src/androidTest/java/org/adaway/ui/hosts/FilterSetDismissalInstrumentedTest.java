@@ -149,6 +149,13 @@ public class FilterSetDismissalInstrumentedTest {
                     await(screen, "first Back only hides keyboard", a -> edit.hasWindowFocus()
                             && !edit.getRootWindowInsets().isVisible(WindowInsets.Type.ime())
                             && DRAFT.contentEquals(edit.getText()));
+                    // Insets can flip before the IME finishes handling Back on Android 16.
+                    input.getUiAutomation().waitForIdle(500, 5_000);
+                    screen.onActivity(a -> {
+                        assertTrue(edit.hasWindowFocus());
+                        assertTrue(!edit.getRootWindowInsets().isVisible(WindowInsets.Type.ime()));
+                        assertEquals(DRAFT, edit.getText().toString());
+                    });
                 }
                 dismiss(screen, edit, exit);
             }

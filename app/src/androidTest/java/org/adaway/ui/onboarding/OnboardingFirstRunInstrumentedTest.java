@@ -112,7 +112,14 @@ public class OnboardingFirstRunInstrumentedTest {
         Intent chooser = new Intent(this.context, OnboardingActivity.class)
                 .putExtra(OnboardingActivity.EXTRA_SKIP_AUTO_DETECT, true);
         try (ActivityScenario<OnboardingActivity> scenario = ActivityScenario.launch(chooser)) {
-            scenario.onActivity(activity -> activity.findViewById(R.id.onboarding_vpn_card).performClick());
+            scenario.onActivity(activity -> {
+                activity.findViewById(R.id.onboarding_vpn_card).performClick();
+                assertTrue(activity.findViewById(R.id.onboarding_start_button).isEnabled());
+                assertEquals(UNDEFINED, PreferenceHelper.getAdBlockMethod(activity));
+            });
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            assertEquals(androidx.lifecycle.Lifecycle.State.RESUMED, scenario.getState());
+            scenario.onActivity(activity -> activity.findViewById(R.id.onboarding_start_button).performClick());
             UiAutomation ui = InstrumentationRegistry.getInstrumentation().getUiAutomation();
             String systemPackage = consent.getComponent().getPackageName();
             long deadline = SystemClock.uptimeMillis() + TIMEOUT_MS;
@@ -147,7 +154,7 @@ public class OnboardingFirstRunInstrumentedTest {
         config.setLocale(Locale.forLanguageTag("he-IL"));
         Context localized = this.context.createConfigurationContext(config);
         for (int id : new int[]{R.string.app_logo, R.string.app_description, R.string.onboarding_title,
-                R.string.onboarding_vpn_title, R.string.onboarding_vpn_desc,
+                R.string.onboarding_vpn_title, R.string.onboarding_vpn_desc, R.string.onboarding_vpn_notice,
                 R.string.onboarding_root_title, R.string.onboarding_root_desc,
                 R.string.onboarding_start_button, R.string.onboarding_method_selected,
                 R.string.onboarding_method_not_selected, R.string.onboarding_vpn_denied_title,
