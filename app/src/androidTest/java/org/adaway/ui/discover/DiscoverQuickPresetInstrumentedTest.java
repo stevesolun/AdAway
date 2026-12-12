@@ -4,6 +4,7 @@ import static org.adaway.model.adblocking.AdBlockMethod.ROOT;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
@@ -38,6 +39,7 @@ import org.adaway.testing.InstrumentedTestState;
 import org.adaway.testing.UiEvidence;
 import org.adaway.ui.home.HomeActivity;
 import org.adaway.ui.hosts.FilterSetStore;
+import org.adaway.ui.source.SourceScheduleStore;
 import org.adaway.util.AppExecutors;
 import org.junit.After;
 import org.junit.Before;
@@ -198,6 +200,133 @@ public class DiscoverQuickPresetInstrumentedTest {
             assertPreset(FilterSetStore.PROFILE_BALANCED, entries);
             assertTrue(hostsSourceDao.getByUrl(extra).get().isEnabled());
             waitForSuccessfulImmediateWork();
+        }
+    }
+
+    @Test(timeout = 60_000)
+    public void reapplyingBalancedReusesTheOldPresetRowAndProfileKey() throws Exception {
+        String old = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/hosts/light.txt";
+        String current = "https://raw.githubusercontent.com/hagezi/dns-blocklists-legacy/main/hosts/light.txt";
+        HostsSource existing = new HostsSource();
+        existing.setLabel("HaGeZi Light");
+        existing.setUrl(old);
+        existing.setEnabled(false);
+        existing.setLastDownloadError("HTTP 403");
+        existing.setEntityTag("\"cdn-etag\"");
+        existing.setLocalModificationDate(ZonedDateTime.now().minusDays(1));
+        existing.setOnlineModificationDate(existing.getLocalModificationDate());
+        hostsSourceDao.insert(existing);
+        int id = hostsSourceDao.getByUrl(old).get().getId();
+        FilterSetStore.saveSet(context, "Travel", Collections.singleton(old));
+        assertEquals(old, SourceModel.getRequestFor(existing, context).build().url().toString());
+        FilterSetStore.savePresetProfile(context, FilterSetStore.PROFILE_BALANCED, Collections.singleton(old));
+        FilterSetStore.setSchedule(context, FilterSetStore.PROFILE_BALANCED,
+                FilterSetStore.SCHEDULE_WEEKLY, 4, 17, 23);
+        SourceScheduleStore.save(context, old, FilterSetStore.SCHEDULE_DAILY, 1, 9, 30);
+        try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
+            scenario.onActivity(activity -> activity.navigateTo(R.id.nav_discover));
+            tapPreset(scenario, R.id.chipDiscoverBalanced);
+            waitForSuccessfulImmediateWork();
+            tapPreset(scenario, R.id.chipDiscoverBalanced);
+            drainDiskIo();
+            assertEquals(FilterSetStore.SCHEDULE_DAILY, context.getSharedPreferences(
+                    "source_schedules", Context.MODE_PRIVATE).getInt("schedule_url_" + old, -1));
+        } finally {
+            SourceScheduleStore.clear(context, old);
+        }
+        HostsSource selected = hostsSourceDao.getById(id).get();
+        assertTrue(selected.isEnabled());
+        selected.setLabel("Renamed");
+        selected.setLastDownloadError(null);
+        var request = SourceModel.getRequestFor(selected, context).build();
+        assertEquals(current, request.url().toString());
+        assertNull(request.header("If-None-Match"));
+        assertNull(request.header("If-Modified-Since"));
+        selected.setFilterListId(37);
+        assertEquals(old, SourceModel.getRequestFor(selected, context).build().url().toString());
+        assertFalse(hostsSourceDao.getByUrl(current).isPresent());
+        assertEquals(FilterListCatalog.getBalancedPreset().size(), hostsSourceDao.getAll().size());
+        assertTrue(FilterSetStore.getSetUrls(context, FilterSetStore.PROFILE_BALANCED).contains(old));
+        assertEquals(FilterSetStore.SCHEDULE_WEEKLY,
+                FilterSetStore.getSchedule(context, FilterSetStore.PROFILE_BALANCED));
+        assertEquals(23, FilterSetStore.getScheduleMinute(context, FilterSetStore.PROFILE_BALANCED));
+        assertEquals(Collections.singleton(old), FilterSetStore.getSetUrls(context, "Travel"));
+    }
+
+    @Test(timeout = 60_000)
+    public void incompatibleManualRowStopsPresetBeforeAnyChange() throws Exception {
+        HostsSource conflict = new HostsSource();
+        conflict.setUrl("https://raw.githubusercontent.com/hagezi/dns-blocklists-legacy/main/hosts/light.txt");
+        conflict.setLabel("Manual");
+        conflict.setAllowEnabled(true);
+        conflict.setEnabled(false);
+        hostsSourceDao.insert(conflict);
+        try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
+            scenario.onActivity(activity -> activity.navigateTo(R.id.nav_discover));
+            tapPreset(scenario, R.id.chipDiscoverBalanced);
+            waitForMessage(scenario, context.getString(R.string.filter_preset_conflict, "Manual"));
+        }
+        assertEquals(1, hostsSourceDao.getAll().size());
+        assertFalse(hostsSourceDao.getByUrl(conflict.getUrl()).get().isEnabled());
+        assertTrue(FilterSetStore.getSetUrls(context, FilterSetStore.PROFILE_BALANCED).isEmpty());
+        assertTrue(getImmediateUpdateWork().isEmpty());
+    }
+
+    @Test(timeout = 60_000)
+    public void savedOldAddressCannotHideRedirectAtReplacementAddress() throws Exception {
+        String old = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/hosts/light.txt";
+        HostsSource previous = new HostsSource();
+        previous.setUrl(old);
+        previous.setLabel("HaGeZi Light");
+        previous.setEnabled(false);
+        hostsSourceDao.insert(previous);
+        FilterSetStore.savePresetProfile(context, FilterSetStore.PROFILE_BALANCED, Collections.singleton(old));
+        HostsSource current = new HostsSource();
+        current.setUrl("https://raw.githubusercontent.com/hagezi/dns-blocklists-legacy/main/hosts/light.txt");
+        current.setLabel("My redirects");
+        current.setRedirectEnabled(true);
+        current.setEnabled(true);
+        hostsSourceDao.insert(current);
+        try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
+            scenario.onActivity(activity -> activity.navigateTo(R.id.nav_discover));
+            tapPreset(scenario, R.id.chipDiscoverBalanced);
+            waitForMessage(scenario, context.getString(R.string.filter_preset_conflict, "My redirects"));
+        }
+        assertEquals(2, hostsSourceDao.getAll().size());
+        assertFalse(hostsSourceDao.getByUrl(old).get().isEnabled());
+        assertTrue(hostsSourceDao.getByUrl(current.getUrl()).get().isRedirectEnabled());
+        assertEquals(Collections.singleton(old),
+                FilterSetStore.getSetUrls(context, FilterSetStore.PROFILE_BALANCED));
+        assertTrue(getImmediateUpdateWork().isEmpty());
+    }
+
+    @Test(timeout = 60_000)
+    public void aggressivePreservesSavedRetiredFeedAndOffersRecoveryOnFailure() throws Exception {
+        String retired = "https://zerodot1.gitlab.io/CoinBlockerLists/hosts_browser";
+        HostsSource saved = new HostsSource();
+        saved.setUrl(retired);
+        saved.setLabel("CoinBlocker Lists");
+        saved.setEnabled(true);
+        hostsSourceDao.insert(saved);
+        String preset = FilterSetStore.PROFILE_AGGRESSIVE;
+        FilterSetStore.savePresetProfile(context, preset, Collections.singleton(retired));
+        FilterSetStore.setSchedule(context, preset, FilterSetStore.SCHEDULE_DAILY, 1, 9, 30);
+        try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
+            scenario.onActivity(activity -> activity.navigateTo(R.id.nav_discover));
+            tapPreset(scenario, R.id.chipDiscoverAggressive);
+            waitForSuccessfulImmediateWork();
+            Set<String> urls = FilterSetStore.getSetUrls(context, preset);
+            assertTrue(urls.contains(retired));
+            assertEquals(FilterListCatalog.getAggressivePreset().size() + 1, urls.size());
+            HostsSource row = hostsSourceDao.getByUrl(retired).get();
+            row.setLastDownloadError("HTTP 403");
+            hostsSourceDao.update(row);
+            tapPreset(scenario, R.id.chipDiscoverAggressive);
+            waitForMessage(scenario, context.getString(R.string.filter_preset_unavailable));
+            assertEquals(urls, FilterSetStore.getSetUrls(context, preset));
+            assertEquals(FilterSetStore.SCHEDULE_DAILY, FilterSetStore.getSchedule(context, preset));
+            assertTrue(hostsSourceDao.getByUrl(retired).get().isEnabled());
+            assertEquals(1, sourceModel.updateCount.get());
         }
     }
 

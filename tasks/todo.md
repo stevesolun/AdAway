@@ -15,6 +15,92 @@
 
 Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
 
+### Replacing large rule sets: 13.5.15b, 2026-12-12
+
+- [x] KT-IMP-007: on signed Android 16 candidate `f2cb9c288336`, add
+  `https://raw.githubusercontent.com/easylist/EasyListHebrew/master/hosts.txt`
+  to the 12 enabled Aggressive sources (about 1.9M rules). During the
+  unbounded old-generation DELETE, SQLite reported 971554 KiB in use.
+  The process aborted in libsqlite memjrnlWrite with a native allocation
+  failure. A fresh import does not exercise this replacement.
+- [x] Limit deletions and source generation moves to 2048 rules per SQL
+  statement without splitting the publish transaction. Retain personal
+  rules. Drain child rules before a cascading source removal. The warm
+  regression failed before the fix on Android 15. On Android 14 both
+  new tests passed: late rollback and retry with 4097 obsolete rows in
+  each table, and promotion plus a disabled-source cleanup.
+- [x] Signed local build 9e01087b7ecc resumed on the same Android 16
+  installation without a data reset. The worker succeeded and the VPN
+  remained active. During 23 samples of batched generation cleanup,
+  sampled SQLite memory stayed below 23 MiB (not a peak guarantee).
+  Sources showed 13 current, zero outdated; RegionalDNS accepted 182
+  rules. The tunnel returned no A record for totalmedia2.ynet.co.il
+  after the import. www.ynet.co.il and ksp.co.il continued to resolve,
+  and doubleclick.net remained blocked. Sources conservatively requested
+  Apply on first opening after process death. On the Android 14 batch
+  build, switching the new source off and on reversed just that block.
+  These are emulator results, not a stable or physical-device sign-off.
+
+### Discover presets: 13.5.15b, 2026-12-12
+
+- [x] KT-DISC-001: reproduce on the signed search-fix candidate on Android
+  16. Aggressive returned HTTP 403 for HaGeZi Light, PRO, TIF and CoinBlocker
+  Lists. Light also belongs to Balanced. The publisher now maintains a
+  [separate hosts repository](https://github.com/hagezi/dns-blocklists-legacy).
+- [x] Check the new locations live. Fresh Safe, Balanced and Aggressive
+  select 3, 7 and 12 sources. Preserve old profile and schedule keys. Keep
+  custom and directory URLs distinct, and identify allow or redirect
+  conflicts before changing selections. Do not silently unsubscribe anyone.
+- [x] Three focused JVM checks and the Android old-key case failed before
+  the fix. Seven quick preset cases passed on Android 11, 14 and 15.
+  An eighth case passed on Android 15: an old subscription cannot hide a
+  conflicting redirect at the new address. All eight passed together.
+  Android 14 signed test build: Balanced and then Aggressive completed
+  with all 7 and 12 sources current. Both five-million-input VPN workloads
+  passed separately on the preceding search-fix build.
+- [x] Signed combined candidate (130515, SHA-256
+  `f2cb9c288336f850e5bcd59533603f9b4ca0ab0263c67e1d54f26ad88a08ad4f`):
+  Android 16 update kept the install time and old subscriptions. Resume
+  protection, tap Aggressive, follow Sources to disable the reported
+  CoinBlocker failure and retry. All 12 enabled sources updated; the three
+  original HaGeZi rows showed about 159k, 463k and 927k entries. ESET for
+  macOS: 881 scanned, none skipped, zero detections.
+- [x] With that VPN active, Chrome loaded Ynet, KSP, Walla, BBC News and
+  Wikipedia. Direct tunnel probes returned addresses for those sites and
+  none for doubleclick.net, ad.doubleclick.net or www.google-analytics.com.
+  First-party KSP promotions remained visible. This is DNS filtering, not
+  cosmetic ad removal or sign-off on the Galaxy S25 Ultra.
+
+### Your lists: 13.5.15b, 2026-12-12
+
+- [x] Reproduce the [14b post-merge failure](https://github.com/stevesolun/AdAway/actions/runs/49003989934/job/150730616984)
+  on a fresh Android 14 emulator. The new personal rule was saved and the
+  page contained only that rule, but the old source row remained visible.
+- [x] KT-QA-007: force an interrupted refresh with a real RecyclerView. Check
+  the domain and accessible switch name, not just the Paging snapshot. Move
+  to Paging 3.4.2 for [the upstream fix](https://developer.android.com/jetpack/androidx/releases/paging#3.4.0-beta01).
+  The regression failed twice on 3.3.2. With 3.4.2 the adapter case passed
+  15 times and the existing Room case passed 20 times on Android 14.
+- [x] Separately reproduce a crash on the public 14b APK: add example.org
+  to Blocked, apply and type it rapidly in the search field. Android 14
+  recorded a RecyclerView index error in hosts_lists_list; the VPN stopped.
+  Warned on the 14b release. A retry of the old CI run cannot disprove this.
+- [x] Signed local 15b (130515, SHA-256
+  `9c10d4357da45a2e4fd0bc284f55eadc9f9de99f63d2f1be825e7a760d8c6966`):
+  upgrade preserved first install time and the rule. Resume restored the
+  VPN. Apply a second block, search again, then alternate example.org and
+  example.com with rapid source visibility changes 20 times. Every final
+  row and switch matched; same process and connected VPN each time. Both
+  domains and doubleclick.net gave zero A records; example.net returned
+  two. Android 16 ESET 12.1.4.0 reported no threats for the candidate file;
+  macOS in-depth read-only: 881 scanned, none skipped, no detections.
+- [x] Run both regressions together 12 times on 130515. JVM: 916 passes
+  plus three separately enabled live Git checks. Strict build, signed
+  manifest, checksum, license and APK verification passed locally. Lint:
+  zero errors, 90 warnings. No change to Android permission requests.
+- [ ] Verify the new signed beta independently after protected review and
+  publication. Do not substitute 14b security results for the new artifact.
+
 ### Kotlin migration: Android application, 2026-12-12
 
 Target: migrate the app-owned Android production code in `app/src/main` to Kotlin
@@ -45,8 +131,11 @@ code, native tools or release scripts to hit a language quota.
 - [x] Verify [signed 12b to 14b upgrade](audit-2026-11-25/deep-signoff/galaxy-install-review.md#revised-signed-14b).
   Preserved VPN choice, personal rules and disabled sources; checked fresh DNS
   decisions after manual resume and adding and removing an exception.
-- [ ] Validate the integrated beta through protected CI and verify the
-  independently downloaded release artifacts.
+- [x] 14b: [protected PR #34](https://github.com/stevesolun/AdAway/pull/34),
+  [signed release](https://github.com/stevesolun/AdAway/releases/tag/v13.5.14b),
+  [independently verified artifacts](https://github.com/stevesolun/AdAway/actions/runs/49004741797)
+  and [UX packet](https://github.com/stevesolun/AdAway/actions/runs/49004230949).
+  The post-merge custom-rule defect is tracked separately above.
 
 ### Galaxy installation and non-root VPN, 2026-12-12
 
@@ -59,8 +148,8 @@ code, native tools or release scripts to hit a language quota.
 - [x] Repeat with 14b, including ESET file and app scans, the corrected
   completion bar, a custom list and the rule preview with protection off.
 - [ ] S25-AV-001: resolve the actual Galaxy warning. No emulator scan closes it.
-- [ ] Complete release-matched physical smoke, UX review and protected release
-  verification. 13b is a local test build only.
+- [ ] Complete release-matched physical smoke before stable release. Emulator
+  sign-off, UX review and signed beta publication do not close that gate.
 
 ### Frozen non-root release candidate: 13.5.12b
 

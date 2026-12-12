@@ -8,6 +8,7 @@ import org.adaway.db.entity.HostsSource
 import org.adaway.helper.PreferenceHelper
 import org.adaway.model.adblocking.AdBlockMethod
 import org.adaway.model.source.SourceApplyState
+import org.adaway.model.source.SqlUpdateDeduper
 import org.adaway.ui.hosts.FilterListsSubscribeAllWorker
 import org.adaway.ui.hosts.FilterSetUpdateService
 import org.adaway.ui.source.SourceScheduleStore
@@ -147,16 +148,15 @@ internal object DirectoryRemoval {
             val before = dao.getAll()
             val current = before.associateBy { it.id }
             val sql = database.openHelper.writableDatabase
-            sql.compileStatement("DELETE FROM root_host_entries_stage WHERE source_id = ?").use { clearStage ->
-                for (target in targets) {
-                    val source = current[target.sourceId] ?: throw StaleSelection()
-                    if (!target.fromDirectory || target != RemovalTarget(source)) {
-                        throw StaleSelection()
-                    }
-                    dao.delete(source)
-                    clearStage.bindLong(1, source.id.toLong())
-                    clearStage.executeUpdateDelete()
+            for (target in targets) {
+                val source = current[target.sourceId] ?: throw StaleSelection()
+                if (!target.fromDirectory || target != RemovalTarget(source)) {
+                    throw StaleSelection()
                 }
+                // Drain the child rows in batches before the parent triggers a single cascading delete.
+                database.hostsListItemDao().clearSourceHosts(source.id)
+                SqlUpdateDeduper.clearRootExportStage(sql, source.id)
+                dao.delete(source)
             }
             database.hostEntryDao().invalidateMaterializedRuntimeCaches()
             // The marker must survive a restart before the deletion becomes visible.

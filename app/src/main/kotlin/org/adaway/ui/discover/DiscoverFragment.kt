@@ -16,6 +16,7 @@ import org.adaway.db.AppDatabase
 import org.adaway.db.entity.HostsSource
 import org.adaway.model.source.FilterListCatalog
 import org.adaway.model.source.SourceUpdateService
+import org.adaway.ui.home.HomeActivity
 import org.adaway.ui.hosts.FilterProfileState
 import org.adaway.ui.hosts.FilterSetStore
 import org.adaway.util.AppExecutors
@@ -109,31 +110,69 @@ open class DiscoverFragment : Fragment() {
                 FilterSetStore.PROFILE_AGGRESSIVE -> FilterListCatalog.getAggressivePreset()
                 else -> return@execute
             }
-            val sourceDao = AppDatabase.getInstance(appContext).hostsSourceDao()
+            val database = AppDatabase.getInstance(appContext)
+            val sourceDao = database.hostsSourceDao()
             val profileUrls = hashSetOf<String>()
             var added = 0
             var existingNeedingUpdate = 0
-            for (entry in entries) {
-                profileUrls.add(entry.url)
-                val source = sourceDao.getByUrl(entry.url).orElse(null)
-                if (source == null) {
-                    sourceDao.insert(entry.toHostsSource().apply { isEnabled = true })
-                    added++
-                    continue
+            var reenabled = false
+            var problem: String? = null
+            database.runInTransaction {
+                val retired = sourceDao.getByUrl(FilterListCatalog.RETIRED_COINBLOCKER).orElse(null)
+                if (retired != null && retired.isEnabled) {
+                    if (retired.lastDownloadError != null) {
+                        problem = appContext.getString(R.string.filter_preset_unavailable)
+                        return@runInTransaction
+                    }
+                    if (retired.url in FilterSetStore.getSetUrls(appContext, preset)) {
+                        profileUrls.add(retired.url)
+                    }
                 }
 
-                val disabled = !source.isEnabled
-                if (disabled) {
-                    sourceDao.applySourceSelection(source.id, true)
-                    (appContext as AdAwayApplication).invalidateVpnRulesCache()
+                // Check every URL before changing any selections. A saved allowlist or
+                // redirect at the same URL is not interchangeable with a block list.
+                val selections = entries.associateWith { entry ->
+                    val source = FilterListCatalog.presetSource(appContext, entry) {
+                        sourceDao.getByUrl(it).orElse(null)
+                    }
+                    if (source != null && !entry.accepts(source)) {
+                        problem = appContext.getString(R.string.filter_preset_conflict, source.label)
+                        return@runInTransaction
+                    }
+                    source
                 }
-                if (disabled || source.localModificationDate == null ||
-                    source.hasNewerOnlineCopy() || source.size <= 0 ||
-                    source.lastDownloadError != null
-                ) {
-                    existingNeedingUpdate++
+                for ((entry, source) in selections) {
+                    if (source == null) {
+                        sourceDao.insert(entry.toHostsSource().apply { isEnabled = true })
+                        profileUrls.add(entry.url)
+                        added++
+                        continue
+                    }
+                    profileUrls.add(source.url)
+                    val disabled = !source.isEnabled
+                    if (disabled) {
+                        sourceDao.applySourceSelection(source.id, true)
+                        reenabled = true
+                    }
+                    if (disabled || source.localModificationDate == null ||
+                        source.hasNewerOnlineCopy() || source.size <= 0 ||
+                        source.lastDownloadError != null
+                    ) {
+                        existingNeedingUpdate++
+                    }
                 }
             }
+            problem?.let { message ->
+                executors.mainThread().execute {
+                    if (binding === views && isAdded) {
+                        Snackbar.make(views.root, message, Snackbar.LENGTH_LONG)
+                            .setAction(R.string.nav_sources) { (activity as? HomeActivity)?.navigateTo(R.id.nav_sources) }
+                            .show()
+                    }
+                }
+                return@execute
+            }
+            if (reenabled) (appContext as AdAwayApplication).invalidateVpnRulesCache()
             FilterSetStore.savePresetProfile(appContext, preset, profileUrls)
             if (added > 0 || existingNeedingUpdate > 0) {
                 SourceUpdateService.enqueueUpdateNow(appContext)

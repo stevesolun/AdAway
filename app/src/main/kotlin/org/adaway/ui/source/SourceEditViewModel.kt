@@ -16,6 +16,7 @@ import org.adaway.model.error.HostErrorException
 import org.adaway.model.source.FileSourceImportWorker
 import org.adaway.model.source.FilterListsSourceMetadata
 import org.adaway.model.source.SourceUpdateService
+import org.adaway.model.source.SqlUpdateDeduper
 import org.adaway.ui.hosts.FilterSetStore
 import org.adaway.ui.hosts.FilterSetUpdateService
 import org.adaway.util.AppExecutors
@@ -112,8 +113,7 @@ open class SourceEditViewModel(application: Application) : AndroidViewModel(appl
         FilterListsSourceMetadata.copy(values, current)
         mHostsSourceDao.update(current)
         if (contentChanged) {
-            mDatabase.hostsListItemDao().clearSourceHosts(editedId)
-            clearRootStage(editedId)
+            clearRules(editedId)
             mHostsSourceDao.clearProperties(editedId)
             mHostsSourceDao.updateSkippedCount(editedId, 0)
             mHostsSourceDao.clearDownloadError(editedId)
@@ -134,19 +134,17 @@ open class SourceEditViewModel(application: Application) : AndroidViewModel(appl
                 if (current == null || current.id == HostsSource.USER_SOURCE_ID) {
                     return@Callable MutationResult(R.string.source_edit_save_failed)
                 }
+                clearRules(current.id)
                 mHostsSourceDao.delete(current)
-                clearRootStage(current.id)
                 mDatabase.hostEntryDao().invalidateRootExportMaterializedCache()
                 MutationResult(previousUrl = current.url, runtimeChanged = true)
             })
         }
     }
 
-    private fun clearRootStage(id: Int) {
-        mDatabase.openHelper.writableDatabase.execSQL(
-            "DELETE FROM root_host_entries_stage WHERE source_id = ?",
-            arrayOf(id),
-        )
+    private fun clearRules(id: Int) {
+        mDatabase.hostsListItemDao().clearSourceHosts(id)
+        SqlUpdateDeduper.clearRootExportStage(mDatabase.openHelper.writableDatabase, id)
     }
 
     @UiThread

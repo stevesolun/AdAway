@@ -40,8 +40,10 @@ class SourceModelPublicationTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private var afterSelection: (() -> Unit)? = null
     private var afterCheckValidation: (() -> Unit)? = null
+    private val cleanupSql = CopyOnWriteArrayList<String>()
     private val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
         .setQueryCallback({ sql, _ ->
+            if (sql.startsWith("DELETE FROM")) cleanupSql.add(sql.replace("`", ""))
             if (sql.startsWith("DROP TABLE IF EXISTS update_seen_hosts")) {
                 val action = afterSelection
                 afterSelection = null
@@ -255,6 +257,91 @@ class SourceModelPublicationTest {
                 assertTrue(it.moveToFirst())
                 assertEquals(0, it.getInt(0))
             }
+        }
+    }
+
+    private fun seedOldRules() {
+        database.hostsSourceDao().insert(HostsSource().apply {
+            id = 1
+            url = "content://org.adaway.test.hosts/user"
+            label = "Personal rules"
+        })
+        database.hostsListItemDao().insert(HostListItem().apply {
+            sourceId = 1
+            host = "personal.example"
+            type = BLOCKED
+            isEnabled = false
+            generation = 6
+        })
+        db.execSQL(
+            """WITH RECURSIVE rows(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM rows WHERE n < 4097)
+               INSERT INTO hosts_lists (source_id, generation, host, reverse_host, type, kind, enabled)
+               SELECT $sourceId, 6, n || '.old.example', 'example.old.' || n, 0, 0, 1 FROM rows"""
+        )
+        assertEquals(4097, SqlUpdateDeduper.stageRootExportCandidates(db, sourceId, 6))
+    }
+
+    @Test
+    fun warmPublicationBatchesCleanupAndRollsBackAllBatches() {
+        seedOldRules()
+        val tables = listOf("hosts_lists", "root_host_entries_stage")
+        fun count(table: String, generation: Int) = db.compileStatement(
+            "SELECT COUNT(*) FROM $table WHERE source_id = $sourceId AND generation = $generation"
+        ).use { it.simpleQueryForLong() }
+
+        val vpn = SourceModel(context, database) { true }
+        db.execSQL(
+            "CREATE TRIGGER reject_totals BEFORE INSERT ON hosts_stats " +
+                "WHEN NEW.blocked_count = 2 BEGIN SELECT RAISE(ABORT, 'totals failed'); END"
+        )
+        expectFailure { vpn.retrieveHostsSourcesWithReceipt() }
+        assertEquals(7, database.hostEntryDao().getActiveGeneration())
+        assertEquals("previous", source().entityTag)
+        for (table in tables) {
+            assertEquals(4097L, count(table, 6))
+            assertEquals(1L, count(table, 7))
+            assertEquals(0L, count(table, 8))
+        }
+
+        db.execSQL("DROP TRIGGER reject_totals")
+        cleanupSql.clear()
+        assertNotNull(vpn.retrieveHostsSourcesWithReceipt())
+        awaitRefresh()
+        assertEquals(8, database.hostEntryDao().getActiveGeneration())
+        assertEquals(1, database.hostsListItemDao().countSourceHostsForGeneration(1, 6))
+        assertEquals(2L, count("hosts_lists", 8))
+        for (table in tables) {
+            assertEquals(0L, count(table, 6))
+            assertEquals(0L, count(table, 7))
+            val deletes = cleanupSql.filter { it.startsWith("DELETE FROM $table ") }
+            assertTrue("Expected bounded deletes on $table: $deletes",
+                deletes.size >= 3 && deletes.all { it.contains("LIMIT") })
+        }
+    }
+
+    @Test
+    fun promotionAndDisablingDrainEveryBatchWithoutChangingPersonalRules() {
+        seedOldRules()
+        val items = database.hostsListItemDao()
+        items.replaceSourceGeneration(sourceId, 6, 7)
+        assertEquals(0, items.countSourceHostsForGeneration(sourceId, 6))
+        assertEquals(4097, items.countSourceHostsForGeneration(sourceId, 7))
+        assertEquals(1, items.countSourceHostsForGeneration(1, 6))
+        database.hostsSourceDao().setSourceEnabled(sourceId, false)
+        cleanupSql.clear()
+        assertNotNull(model.retrieveHostsSourcesWithReceipt())
+        awaitRefresh()
+        assertEquals(7, database.hostEntryDao().getActiveGeneration())
+        assertEquals(1, items.countSourceHostsForGeneration(1, 6))
+        assertEquals(0, items.countSourceHostsForGeneration(sourceId, 7))
+        db.query("SELECT COUNT(*) FROM root_host_entries_stage WHERE source_id = $sourceId").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(0, it.getInt(0))
+        }
+        for (table in listOf("hosts_lists", "root_host_entries_stage")) {
+            val deletes = cleanupSql.filter { it.startsWith("DELETE FROM $table ") && it.contains("source_id =") }
+            assertTrue("Expected per-source batches on $table: $deletes",
+                deletes.size >= 3 && deletes.all { it.contains("LIMIT") })
         }
     }
 

@@ -5,11 +5,14 @@ import android.content.res.Configuration
 import android.text.BidiFormatter
 import android.text.TextDirectionHeuristics
 import android.view.ContextThemeWrapper
+import android.view.View.MeasureSpec
 import android.widget.FrameLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.paging.PagingData
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -29,6 +32,62 @@ import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class ListsAdapterAccessibilityInstrumentedTest {
+    @Test
+    fun interruptedRefreshBindsTheFinalRuleAndItsSwitch() {
+        val source = rule(1, ListType.BLOCKED, "beta-source.invalid")
+        val added = rule(2, ListType.BLOCKED, "beta-new.invalid")
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val initial = CountDownLatch(1)
+        val filtered = CountDownLatch(1)
+        lateinit var owner: RowOwner
+        lateinit var adapter: ListsAdapter
+        lateinit var list: RecyclerView
+
+        fun visibleRow(): ListsAdapter.ViewHolder {
+            val size = MeasureSpec.makeMeasureSpec(1080, MeasureSpec.EXACTLY)
+            list.measure(size, size)
+            list.layout(0, 0, 1080, 1080)
+            return list.findViewHolderForAdapterPosition(0) as ListsAdapter.ViewHolder
+        }
+
+        instrumentation.runOnMainSync {
+            val app = ApplicationProvider.getApplicationContext<Context>()
+            val context = ContextThemeWrapper(app, R.style.Theme_AdAway)
+            owner = RowOwner()
+            owner.lifecycle.currentState = Lifecycle.State.STARTED
+            adapter = ListsAdapter(BlockedHostsFragment(), false)
+            list = RecyclerView(context)
+            list.layoutManager = LinearLayoutManager(context)
+            list.itemAnimator = null
+            list.adapter = adapter
+            adapter.addOnPagesUpdatedListener { initial.countDown() }
+            adapter.submitData(owner.lifecycle, PagingData.from(listOf(source)))
+        }
+        try {
+            assertTrue(initial.await(5, TimeUnit.SECONDS))
+            instrumentation.runOnMainSync {
+                assertTrue(visibleRow().hostTextView.text.contains(source.host))
+                adapter.addOnPagesUpdatedListener { filtered.countDown() }
+                // A Room insert starts a diff. Hide downloaded rules before it can dispatch.
+                adapter.submitData(owner.lifecycle, PagingData.from(listOf(added, source)))
+                adapter.submitData(owner.lifecycle, PagingData.from(listOf(added)))
+            }
+            assertTrue(filtered.await(5, TimeUnit.SECONDS))
+            instrumentation.runOnMainSync {
+                assertEquals(listOf(added), adapter.snapshot().items)
+                val row = visibleRow()
+                assertTrue("Stale rule label: " + row.hostTextView.text, row.hostTextView.text.contains(added.host))
+                val description = row.enabledCheckBox.contentDescription
+                assertTrue("Stale switch description: $description", description.contains(added.host))
+            }
+        } finally {
+            instrumentation.runOnMainSync {
+                list.adapter = null
+                owner.lifecycle.currentState = Lifecycle.State.DESTROYED
+            }
+        }
+    }
+
     @Test
     fun switchRebindReplacesDomainAndRuleTypeInEnglishAndHebrew() {
         val block = rule(1, ListType.BLOCKED, "0.0.0.0.example.invalid")
