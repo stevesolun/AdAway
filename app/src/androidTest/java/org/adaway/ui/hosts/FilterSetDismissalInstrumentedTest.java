@@ -125,9 +125,11 @@ public class FilterSetDismissalInstrumentedTest {
                 withDialogView(screen, EditText.class, context.getString(R.string.menu_save_filter_set), edit -> {
                     field[0] = edit;
                     assertEquals("Reopened draft", "", edit.getText().toString());
-                    edit.setText(exit == Exit.CANCEL ? ACTIVE : DRAFT);
                     if (exit == Exit.CANCEL) {
+                        edit.setText(ACTIVE);
                         assertTrue(edit.getRootView().findViewById(android.R.id.button1).performClick());
+                    } else if (exit != Exit.BACK) {
+                        edit.setText(DRAFT);
                     }
                 });
                 EditText edit = field[0];
@@ -142,9 +144,19 @@ public class FilterSetDismissalInstrumentedTest {
                         point[0] += edit.getWidth() / 2;
                         point[1] += edit.getHeight() / 2;
                     });
+                    // Tap the empty field first. Tapping a long prefilled draft can open
+                    // a cursor popup that consumes Back independently of the keyboard.
                     tap(point);
                     await(screen, "keyboard shown", a -> edit.hasWindowFocus()
-                            && edit.getRootWindowInsets().isVisible(WindowInsets.Type.ime()));
+                            && edit.hasFocus() && edit.getRootWindowInsets().isVisible(WindowInsets.Type.ime()));
+                    screen.onActivity(a -> edit.setText(DRAFT));
+                    // Android 17 can report visible insets before the IME finishes showing.
+                    input.getUiAutomation().waitForIdle(500, 5_000);
+                    screen.onActivity(a -> {
+                        assertTrue(edit.hasWindowFocus() && edit.hasFocus());
+                        assertTrue(edit.getRootWindowInsets().isVisible(WindowInsets.Type.ime()));
+                        assertEquals(DRAFT, edit.getText().toString());
+                    });
                     input.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
                     await(screen, "first Back only hides keyboard", a -> edit.hasWindowFocus()
                             && !edit.getRootWindowInsets().isVisible(WindowInsets.Type.ime())
