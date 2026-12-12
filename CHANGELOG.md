@@ -7,6 +7,11 @@ rule. On 13.5.14b this could also stop Local VPN. Changing a search or hiding
 downloaded rules during a refresh could leave the previous domain and switch
 on screen. The row now follows the final search result.
 
+**Large filters:** Adding a URL to a large collection could close the app
+and interrupt protection while it removed old rules. Updates now remove
+old rules in small batches. The database still commits the whole change
+at once, so a failed update can roll back to the previous rules.
+
 **Discover:** Balanced and Aggressive now download HaGeZi hosts from the
 [publisher's hosts repository](https://github.com/hagezi/dns-blocklists-legacy).
 New Aggressive subscriptions omit CoinBlocker Lists, which returned a web

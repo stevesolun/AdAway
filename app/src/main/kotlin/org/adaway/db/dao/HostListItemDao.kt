@@ -14,6 +14,15 @@ import org.adaway.db.entity.HostListItem
 import org.adaway.db.entity.RuleKind
 import java.util.Optional
 
+// Bound SQLite's per-statement journal, not the surrounding publication transaction.
+internal const val RULE_WRITE_BATCH = 2048
+
+internal inline fun drainRuleBatches(write: () -> Int) {
+    do {
+        val changed = write()
+    } while (changed == RULE_WRITE_BATCH)
+}
+
 /**
  * This interface is the DAO for [HostListItem] entities.
  *
@@ -87,11 +96,23 @@ interface HostListItemDao {
     @Query("SELECT COUNT(*) FROM hosts_lists WHERE source_id = :sourceId AND generation = :generation")
     fun countSourceHostsForGeneration(sourceId: Int, generation: Int): Int
 
-    @Query("DELETE FROM hosts_lists WHERE source_id = :sourceId")
-    fun clearSourceHosts(sourceId: Int)
+    @Query("DELETE FROM hosts_lists WHERE id IN " +
+        "(SELECT id FROM hosts_lists WHERE source_id = :sourceId LIMIT $RULE_WRITE_BATCH)")
+    fun clearSourceBatch(sourceId: Int): Int
 
-    @Query("DELETE FROM hosts_lists WHERE source_id = :sourceId AND generation = :generation")
-    fun clearSourceHostsForGeneration(sourceId: Int, generation: Int)
+    @Transaction
+    fun clearSourceHosts(sourceId: Int) {
+        drainRuleBatches { clearSourceBatch(sourceId) }
+    }
+
+    @Query("DELETE FROM hosts_lists WHERE id IN " +
+        "(SELECT id FROM hosts_lists WHERE source_id = :sourceId AND generation = :generation LIMIT $RULE_WRITE_BATCH)")
+    fun clearSourceGenerationBatch(sourceId: Int, generation: Int): Int
+
+    @Transaction
+    fun clearSourceHostsForGeneration(sourceId: Int, generation: Int) {
+        drainRuleBatches { clearSourceGenerationBatch(sourceId, generation) }
+    }
 
     /**
      * Re-tag a source's existing hosts_lists rows from oldGeneration to newGeneration.
@@ -99,8 +120,15 @@ interface HostListItemDao {
      * cleanupNonActiveGenerations() would otherwise delete it because its rows still carry
      * the previous generation number.
      */
-    @Query("UPDATE hosts_lists SET generation = :newGeneration WHERE source_id = :sourceId AND generation = :oldGeneration")
-    fun migrateSourceGeneration(sourceId: Int, oldGeneration: Int, newGeneration: Int)
+    @Transaction
+    fun migrateSourceGeneration(sourceId: Int, oldGeneration: Int, newGeneration: Int) {
+        if (oldGeneration == newGeneration) return
+        drainRuleBatches { migrateSourceBatch(sourceId, oldGeneration, newGeneration) }
+    }
+
+    @Query("UPDATE hosts_lists SET generation = :newGeneration WHERE id IN " +
+        "(SELECT id FROM hosts_lists WHERE source_id = :sourceId AND generation = :oldGeneration LIMIT $RULE_WRITE_BATCH)")
+    fun migrateSourceBatch(sourceId: Int, oldGeneration: Int, newGeneration: Int): Int
 
     /**
      * Copy a source's active rows into a new import generation without moving the old rows.

@@ -2,6 +2,8 @@ package org.adaway.model.source
 
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteStatement
+import org.adaway.db.dao.RULE_WRITE_BATCH
+import org.adaway.db.dao.drainRuleBatches
 import org.adaway.db.entity.HostListItem
 
 /**
@@ -92,10 +94,7 @@ internal class SqlUpdateDeduper @JvmOverloads constructor(
     fun copyUnseenSourceGeneration(sourceId: Int, oldGeneration: Int, newGeneration: Int): Int {
         db.beginTransaction()
         try {
-            db.executeForGeneration(
-                "DELETE FROM hosts_lists WHERE source_id = ? AND generation = ?",
-                sourceId, newGeneration,
-            )
+            db.deleteBatches("hosts_lists", "source_id = ? AND generation = ?", sourceId, newGeneration)
             clearRootExportStage(db, sourceId, newGeneration)
             val copied = db.compileStatement(
                 """WITH canonical AS (
@@ -184,11 +183,29 @@ internal class SqlUpdateDeduper @JvmOverloads constructor(
             statement.executeInsert()
         }
 
-        fun clearRootExportStage(db: SupportSQLiteDatabase, sourceId: Int, generation: Int) {
-            db.executeForGeneration(
-                "DELETE FROM $ROOT_EXPORT_STAGE_TABLE WHERE source_id = ? AND generation = ?",
-                sourceId, generation,
-            )
+        fun clearGeneration(db: SupportSQLiteDatabase, generation: Int) {
+            // Seek past personal rules in the (generation, source_id) index on every batch.
+            for (table in listOf("hosts_lists", ROOT_EXPORT_STAGE_TABLE)) {
+                db.deleteBatches(table, "generation = ? AND source_id > 1", generation)
+                db.deleteBatches(table, "generation = ? AND source_id < 1", generation)
+            }
+        }
+
+        fun clearRootExportStage(db: SupportSQLiteDatabase, sourceId: Int, generation: Int? = null) {
+            if (generation == null) {
+                db.deleteBatches(ROOT_EXPORT_STAGE_TABLE, "source_id = ?", sourceId)
+            } else {
+                db.deleteBatches(ROOT_EXPORT_STAGE_TABLE, "source_id = ? AND generation = ?", sourceId, generation)
+            }
+        }
+
+        private fun SupportSQLiteDatabase.deleteBatches(table: String, where: String, vararg args: Int) {
+            compileStatement(
+                "DELETE FROM $table WHERE id IN (SELECT id FROM $table WHERE $where LIMIT $RULE_WRITE_BATCH)"
+            ).use { statement ->
+                args.forEachIndexed { index, arg -> statement.bindLong(index + 1, arg.toLong()) }
+                drainRuleBatches { statement.executeUpdateDelete() }
+            }
         }
 
         fun stageRootExportCandidates(db: SupportSQLiteDatabase, sourceId: Int, generation: Int): Int =

@@ -28,6 +28,8 @@ import org.adaway.AdAwayApplication
 import org.adaway.R
 import org.adaway.db.AppDatabase
 import org.adaway.db.dao.HostEntryDao
+import org.adaway.db.dao.RULE_WRITE_BATCH
+import org.adaway.db.dao.drainRuleBatches
 import org.adaway.db.entity.HostsSource
 import org.adaway.db.entity.SourceType.FILE
 import org.adaway.db.entity.SourceType.URL
@@ -907,13 +909,17 @@ open class SourceModel internal constructor(
     }
 
     private fun cleanupNonActiveGenerations(db: SupportSQLiteDatabase, activeGeneration: Int) {
-        db.execSQL("DELETE FROM `hosts_lists` WHERE `source_id` != 1 AND `generation` != $activeGeneration")
-        db.execSQL("DELETE FROM `root_host_entries_stage` WHERE `source_id` != 1 AND `generation` != $activeGeneration")
+        // Enumerate once so each batch can seek by generation instead of rescanning the active rules.
+        val obsolete = db.query(
+            "SELECT generation FROM hosts_lists WHERE generation != ? AND source_id != 1 " +
+                "UNION SELECT generation FROM root_host_entries_stage WHERE generation != ? AND source_id != 1",
+            arrayOf(activeGeneration, activeGeneration)
+        ).use { rows -> buildList { while (rows.moveToNext()) add(rows.getInt(0)) } }
+        for (generation in obsolete) cleanupGeneration(db, generation)
     }
 
     private fun cleanupGeneration(db: SupportSQLiteDatabase, generation: Int) {
-        db.execSQL("DELETE FROM `hosts_lists` WHERE `source_id` != 1 AND `generation` = $generation")
-        db.execSQL("DELETE FROM `root_host_entries_stage` WHERE `source_id` != 1 AND `generation` = $generation")
+        SqlUpdateDeduper.clearGeneration(db, generation)
     }
 
     private class SelectionChanged : HostErrorException(UPDATE_IN_PROGRESS)
@@ -992,7 +998,7 @@ open class SourceModel internal constructor(
         val db = database.openHelper.writableDatabase
         for (sourceId in disabledSourceIds) {
             hostListItemDao.clearSourceHosts(sourceId)
-            clearRootExportStageForSource(db, sourceId)
+            SqlUpdateDeduper.clearRootExportStage(db, sourceId)
             hostsSourceDao.clearProperties(sourceId)
         }
     }
@@ -1068,7 +1074,7 @@ open class SourceModel internal constructor(
             for (update in updates) {
                 if (update.hasStagedGeneration()) {
                     hostListItemDao.clearSourceHostsForGeneration(update.sourceId, update.stagingGeneration)
-                    clearRootExportStageForSourceGeneration(db, update.sourceId, update.stagingGeneration)
+                    SqlUpdateDeduper.clearRootExportStage(db, update.sourceId, update.stagingGeneration)
                 }
             }
         })
@@ -1183,26 +1189,21 @@ open class SourceModel internal constructor(
     private fun promoteStagedSourceGeneration(sourceId: Int, activeGeneration: Int, stagingGeneration: Int) {
         hostListItemDao.replaceSourceGeneration(sourceId, stagingGeneration, activeGeneration)
         val db = database.openHelper.writableDatabase
-        clearRootExportStageForSourceGeneration(db, sourceId, activeGeneration)
-        db.execSQL(
-            "UPDATE `root_host_entries_stage` SET `generation` = $activeGeneration " +
-                "WHERE `source_id` = $sourceId AND `generation` = $stagingGeneration"
-        )
-    }
-
-    private fun clearRootExportStageForSource(db: SupportSQLiteDatabase, sourceId: Int) {
-        db.execSQL("DELETE FROM `root_host_entries_stage` WHERE `source_id` = $sourceId")
-    }
-
-    private fun clearRootExportStageForSourceGeneration(
-        db: SupportSQLiteDatabase, sourceId: Int, generation: Int
-    ) {
-        db.execSQL("DELETE FROM `root_host_entries_stage` WHERE `source_id` = $sourceId AND `generation` = $generation")
+        SqlUpdateDeduper.clearRootExportStage(db, sourceId, activeGeneration)
+        db.compileStatement(
+            "UPDATE root_host_entries_stage SET generation = ? WHERE id IN " +
+                "(SELECT id FROM root_host_entries_stage WHERE source_id = ? AND generation = ? LIMIT $RULE_WRITE_BATCH)"
+        ).use { statement ->
+            statement.bindLong(1, activeGeneration.toLong())
+            statement.bindLong(2, sourceId.toLong())
+            statement.bindLong(3, stagingGeneration.toLong())
+            drainRuleBatches { statement.executeUpdateDelete() }
+        }
     }
 
     private fun copyRootExportStageFromHostsListsReplacingTarget(sourceId: Int, generation: Int) {
         val db = database.openHelper.writableDatabase
-        clearRootExportStageForSourceGeneration(db, sourceId, generation)
+        SqlUpdateDeduper.clearRootExportStage(db, sourceId, generation)
         if (!vpnMode.asBoolean) SqlUpdateDeduper.stageRootExportCandidates(db, sourceId, generation)
     }
 
@@ -1363,7 +1364,7 @@ open class SourceModel internal constructor(
             } catch (e: Exception) {
                 if (e !is IOException && e !is RuntimeException && e !is SelectionChanged) throw e
                 hostListItemDao.clearSourceHostsForGeneration(sourceId, stagingGeneration)
-                clearRootExportStageForSourceGeneration(writableDb, sourceId, stagingGeneration)
+                SqlUpdateDeduper.clearRootExportStage(writableDb, sourceId, stagingGeneration)
                 if (e is SelectionChanged) throw e
                 database.runInTransaction(Runnable {
                     requireCurrentTarget(source)

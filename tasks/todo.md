@@ -15,6 +15,32 @@
 
 Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
 
+### Replacing large rule sets: 13.5.15b, 2026-12-12
+
+- [x] KT-IMP-007: on signed Android 16 candidate `f2cb9c288336`, add
+  `https://raw.githubusercontent.com/easylist/EasyListHebrew/master/hosts.txt`
+  to the 12 enabled Aggressive sources (about 1.9M rules). During the
+  unbounded old-generation DELETE, SQLite reported 971554 KiB in use.
+  The process aborted in libsqlite memjrnlWrite with a native allocation
+  failure. A fresh import does not exercise this replacement.
+- [x] Limit deletions and source generation moves to 2048 rules per SQL
+  statement without splitting the publish transaction. Retain personal
+  rules. Drain child rules before a cascading source removal. The warm
+  regression failed before the fix on Android 15. On Android 14 both
+  new tests passed: late rollback and retry with 4097 obsolete rows in
+  each table, and promotion plus a disabled-source cleanup.
+- [x] Signed local build 9e01087b7ecc resumed on the same Android 16
+  installation without a data reset. The worker succeeded and the VPN
+  remained active. During 23 samples of batched generation cleanup,
+  sampled SQLite memory stayed below 23 MiB (not a peak guarantee).
+  Sources showed 13 current, zero outdated; RegionalDNS accepted 182
+  rules. The tunnel returned no A record for totalmedia2.ynet.co.il
+  after the import. www.ynet.co.il and ksp.co.il continued to resolve,
+  and doubleclick.net remained blocked. Sources conservatively requested
+  Apply on first opening after process death. On the Android 14 batch
+  build, switching the new source off and on reversed just that block.
+  These are emulator results, not a stable or physical-device sign-off.
+
 ### Discover presets: 13.5.15b, 2026-12-12
 
 - [x] KT-DISC-001: reproduce on the signed search-fix candidate on Android
