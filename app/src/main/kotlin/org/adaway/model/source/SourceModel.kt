@@ -356,7 +356,7 @@ open class SourceModel internal constructor(
     }
 
     private fun getUrlLastUpdate(source: HostsSource): ZonedDateTime? {
-        val url = source.getUrl()
+        val url = FilterListCatalog.downloadUrl(context, source)
         Timber.v("Checking last update for source %d.", source.id)
         if (GitHostsSource.isHostedOnGit(url)) {
             return try {
@@ -368,7 +368,7 @@ open class SourceModel internal constructor(
         }
 
         return try {
-            val request = getRequestFor(source).head().build()
+            val request = getRequestFor(source, context).head().build()
             getHeadClient().newCall(request).execute().use { response ->
                 val modified = response.header(LAST_MODIFIED_HEADER)
                 when {
@@ -1502,7 +1502,7 @@ open class SourceModel internal constructor(
 
     private fun downloadToTempFile(source: HostsSource, progress: DownloadProgress?): DownloadResult {
         updateStatus.publish(R.string.status_download_source, sourceLabel(source))
-        val request = getRequestFor(source).build()
+        val request = getRequestFor(source, context).build()
         val call = getHttpClient().newCall(request)
         var tmp: File? = null
         activeDownloads.add(call)
@@ -2021,10 +2021,14 @@ open class SourceModel internal constructor(
         }
 
         @JvmStatic
-        fun getRequestFor(source: HostsSource): Request.Builder {
-            val request = Request.Builder().url(source.getUrl())
-            // ATK-10: the on-disk cache cannot be trusted for redirect IPs on rooted devices.
-            if (source.isRedirectEnabled()) return request.cacheControl(CacheControl.FORCE_NETWORK)
+        @JvmOverloads
+        fun getRequestFor(source: HostsSource, context: Context? = null): Request.Builder {
+            val url = FilterListCatalog.downloadUrl(context, source)
+            val request = Request.Builder().url(url)
+            // Never forward an old origin's validators or trust cached redirect IPs (ATK-10).
+            if (FilterListCatalog.hasMoved(source.url) || source.isRedirectEnabled()) {
+                return request.cacheControl(CacheControl.FORCE_NETWORK)
+            }
 
             // A date learned by a metadata check cannot validate a body we have not fetched.
             val local: ZonedDateTime? = source.getLocalModificationDate()

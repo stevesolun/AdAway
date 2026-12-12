@@ -7,6 +7,14 @@ rule. On 13.5.14b this could also stop Local VPN. Changing a search or hiding
 downloaded rules during a refresh could leave the previous domain and switch
 on screen. The row now follows the final search result.
 
+**Discover:** Balanced and Aggressive now download HaGeZi hosts from the
+[publisher's hosts repository](https://github.com/hagezi/dns-blocklists-legacy).
+New Aggressive subscriptions omit CoinBlocker Lists, which returned a web
+challenge instead of rules. Existing subscriptions are not removed. If
+CoinBlocker Lists shows HTTP 403, turn it off in **Sources**, then tap your
+preset again. A conflicting allowlist or redirect is flagged before the
+preset changes your selections.
+
 Install over a matching signed build to keep your settings. Open **Home** and
 turn protection back on if the update stopped it. If upgrading from before
 13.5.14b, follow the filter refresh instructions below.

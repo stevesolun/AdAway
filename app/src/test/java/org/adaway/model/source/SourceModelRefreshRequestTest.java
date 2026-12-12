@@ -45,6 +45,42 @@ public class SourceModelRefreshRequestTest {
         assertFalse(request.cacheControl().noCache());
     }
 
+    @Test
+    public void aMatchingLabelCannotMoveAManualSourceOrReuseAnotherOriginsValidators() {
+        String old = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/hosts/light.txt";
+        HostsSource source = previouslyFetchedSource();
+        source.setLabel("HaGeZi Light");
+        source.setUrl(old);
+        source.setEntityTag("\"old-origin\"");
+        source.setOnlineModificationDate(fetchedAt);
+        Request request = SourceModel.getRequestFor(source).build();
+        assertEquals(old, request.url().toString());
+        assertEquals(old, source.getUrl());
+        assertNull(request.header("If-None-Match"));
+        assertNull(request.header("If-Modified-Since"));
+    }
+
+    @Test
+    public void manualAndDirectorySourcesKeepTheirChosenDownloadLocations() {
+        String old = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/hosts/light.txt";
+        HostsSource source = previouslyFetchedSource();
+        source.setUrl(old);
+        source.setLabel("My list");
+        assertEquals(old, SourceModel.getRequestFor(source).build().url().toString());
+        source.setLabel("HaGeZi Light");
+        source.setFilterListId(42);
+        assertEquals(old, SourceModel.getRequestFor(source).build().url().toString());
+        source.setFilterListId(null);
+        source.setRedirectEnabled(true);
+        assertEquals(old, SourceModel.getRequestFor(source).build().url().toString());
+        source.setRedirectEnabled(false);
+        source.setAllowEnabled(true);
+        assertEquals(old, SourceModel.getRequestFor(source).build().url().toString());
+        source.setAllowEnabled(false);
+        source.setUrl(old + "?custom=1");
+        assertEquals(source.getUrl(), SourceModel.getRequestFor(source).build().url().toString());
+    }
+
     private HostsSource previouslyFetchedSource() {
         HostsSource source = new HostsSource();
         source.setUrl("https://lists.example/hosts");

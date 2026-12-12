@@ -4,6 +4,7 @@ import android.content.Context
 import org.adaway.R
 import org.adaway.db.entity.HostsSource
 import org.adaway.model.source.FilterListCategory.*
+import org.adaway.ui.hosts.FilterSetStore
 
 /**
  * Catalog entries and preset selection, with conservative public-feed defaults and opt-in extras.
@@ -24,6 +25,9 @@ open class FilterListCatalog {
         constructor(label: String, url: String, category: FilterListCategory, enabledByDefault: Boolean) :
             this(label, url, category, enabledByDefault, false, false, null)
 
+        internal fun accepts(source: HostsSource): Boolean =
+            source.isAllowEnabled == isAllowList && source.isRedirectEnabled == supportsRedirects
+
         open fun toHostsSource(): HostsSource = HostsSource().apply {
             label = this@CatalogEntry.label
             url = this@CatalogEntry.url
@@ -34,6 +38,15 @@ open class FilterListCatalog {
     }
 
     companion object {
+        private const val HAGEZI_HOSTS = "https://raw.githubusercontent.com/hagezi/dns-blocklists-legacy/main/hosts/"
+        internal const val RETIRED_COINBLOCKER = "https://zerodot1.gitlab.io/CoinBlockerLists/hosts_browser"
+
+        // Saved profiles and per-source schedules use the original URL as their key.
+        private val movedPresetUrls = listOf("light", "pro", "tif").associate { name ->
+            "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/hosts/$name.txt" to
+                "$HAGEZI_HOSTS$name.txt"
+        }
+
         private val catalog = listOf(
             CatalogEntry(
                 "AdAway Official",
@@ -62,22 +75,22 @@ open class FilterListCatalog {
             ),
             CatalogEntry(
                 "HaGeZi Multi PRO (Recommended)",
-                "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/hosts/pro.txt",
+                "${HAGEZI_HOSTS}pro.txt",
                 ADS, enabledByDefault = false,
             ),
             CatalogEntry(
                 "HaGeZi Light",
-                "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/hosts/light.txt",
+                "${HAGEZI_HOSTS}light.txt",
                 ADS, enabledByDefault = false,
             ),
             CatalogEntry(
                 "HaGeZi Ultimate (Aggressive)",
-                "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/hosts/ultimate.txt",
+                "${HAGEZI_HOSTS}ultimate.txt",
                 ADS, enabledByDefault = false,
             ),
             CatalogEntry(
                 "HaGeZi TIF (Threat Intelligence)",
-                "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/hosts/tif.txt",
+                "${HAGEZI_HOSTS}tif.txt",
                 ADS, enabledByDefault = false,
             ),
             CatalogEntry(
@@ -242,11 +255,6 @@ open class FilterListCatalog {
                 CRYPTO, enabledByDefault = false,
             ),
             CatalogEntry(
-                "CoinBlocker Lists",
-                "https://zerodot1.gitlab.io/CoinBlockerLists/hosts_browser",
-                CRYPTO, enabledByDefault = false,
-            ),
-            CatalogEntry(
                 "Prigent Crypto via Firebog",
                 "https://v.firebog.net/hosts/Prigent-Crypto.txt",
                 CRYPTO, enabledByDefault = false,
@@ -287,7 +295,7 @@ open class FilterListCatalog {
             ),
             CatalogEntry(
                 "HaGeZi Samsung Native Trackers",
-                "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/hosts/native.samsung.txt",
+                "${HAGEZI_HOSTS}native.samsung.txt",
                 DEVICE, enabledByDefault = false,
             ),
 
@@ -462,7 +470,6 @@ open class FilterListCatalog {
             "HaGeZi TIF (Threat Intelligence)",
             "Phishing Army Extended",
             "DandelionSprout Anti-Malware",
-            "CoinBlocker Lists",
             "Prigent Crypto via Firebog",
         )
 
@@ -494,7 +501,38 @@ open class FilterListCatalog {
         }
 
         @JvmStatic
-        fun findByUrl(url: String?): CatalogEntry? = catalog.firstOrNull { it.url == url }
+        fun findByUrl(url: String?): CatalogEntry? {
+            val current = movedPresetUrls[url] ?: url
+            return catalog.firstOrNull { it.url == current }
+        }
+
+        internal fun hasMoved(url: String) = url in movedPresetUrls
+
+        internal fun downloadUrl(context: Context?, source: HostsSource): String {
+            val current = movedPresetUrls[source.url] ?: return source.url
+            if (context == null || source.hasFilterListsMetadata() ||
+                source.isAllowEnabled || source.isRedirectEnabled
+            ) return source.url
+            // A matching display name is not proof that a user chose this preset.
+            val saved = source.url in FilterSetStore.getSetUrls(context, FilterSetStore.PROFILE_AGGRESSIVE) ||
+                source.url in FilterSetStore.getSetUrls(context, FilterSetStore.PROFILE_BALANCED)
+            return if (saved) current else source.url
+        }
+
+        internal fun presetSource(
+            context: Context,
+            entry: CatalogEntry,
+            lookup: (String) -> HostsSource?,
+        ): HostsSource? {
+            // A saved alias must not mask a conflicting rule mode at the new URL.
+            val current = lookup(entry.url)
+            if (current != null && !entry.accepts(current)) return current
+            val previous = movedPresetUrls.entries.firstOrNull { it.value == entry.url }
+            if (previous != null) {
+                lookup(previous.key)?.takeIf { downloadUrl(context, it) == entry.url }?.let { return it }
+            }
+            return current
+        }
 
         @JvmStatic
         fun getCategoryForUrl(url: String?): FilterListCategory =

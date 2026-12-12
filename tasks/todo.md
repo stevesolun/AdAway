@@ -15,6 +15,36 @@
 
 Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
 
+### Discover presets: 13.5.15b, 2026-12-12
+
+- [x] KT-DISC-001: reproduce on the signed search-fix candidate on Android
+  16. Aggressive returned HTTP 403 for HaGeZi Light, PRO, TIF and CoinBlocker
+  Lists. Light also belongs to Balanced. The publisher now maintains a
+  [separate hosts repository](https://github.com/hagezi/dns-blocklists-legacy).
+- [x] Check the new locations live. Fresh Safe, Balanced and Aggressive
+  select 3, 7 and 12 sources. Preserve old profile and schedule keys. Keep
+  custom and directory URLs distinct, and identify allow or redirect
+  conflicts before changing selections. Do not silently unsubscribe anyone.
+- [x] Three focused JVM checks and the Android old-key case failed before
+  the fix. Seven quick preset cases passed on Android 11, 14 and 15.
+  An eighth case passed on Android 15: an old subscription cannot hide a
+  conflicting redirect at the new address. All eight passed together.
+  Android 14 signed test build: Balanced and then Aggressive completed
+  with all 7 and 12 sources current. Both five-million-input VPN workloads
+  passed separately on the preceding search-fix build.
+- [x] Signed combined candidate (130515, SHA-256
+  `f2cb9c288336f850e5bcd59533603f9b4ca0ab0263c67e1d54f26ad88a08ad4f`):
+  Android 16 update kept the install time and old subscriptions. Resume
+  protection, tap Aggressive, follow Sources to disable the reported
+  CoinBlocker failure and retry. All 12 enabled sources updated; the three
+  original HaGeZi rows showed about 159k, 463k and 927k entries. ESET for
+  macOS: 881 scanned, none skipped, zero detections.
+- [x] With that VPN active, Chrome loaded Ynet, KSP, Walla, BBC News and
+  Wikipedia. Direct tunnel probes returned addresses for those sites and
+  none for doubleclick.net, ad.doubleclick.net or www.google-analytics.com.
+  First-party KSP promotions remained visible. This is DNS filtering, not
+  cosmetic ad removal or sign-off on the Galaxy S25 Ultra.
+
 ### Your lists: 13.5.15b, 2026-12-12
 
 - [x] Reproduce the [14b post-merge failure](https://github.com/stevesolun/AdAway/actions/runs/49003989934/job/150730616984)

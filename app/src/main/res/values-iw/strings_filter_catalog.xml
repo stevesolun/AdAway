@@ -182,5 +182,7 @@
         <item quantity="other">%1$d רשימות סינון קיימות מתעדכנות.</item>
     </plurals>
     <string name="filter_preset_already_subscribed">כבר יש מינוי לרשימות האלה.</string>
+    <string name="filter_preset_conflict">הסינון לא הוחל. יש לבדוק את הגדרות ההרשאה או ההפניה של %1$s.</string>
+    <string name="filter_preset_unavailable">הורדת CoinBlocker Lists נכשלה. יש לכבות את הרשימה במקורות ולנסות שוב.</string>
     <string name="filter_preset_custom">מותאם אישית</string>
 </resources>

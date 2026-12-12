@@ -222,6 +222,8 @@
         <item quantity="other">Updating %1$d existing filter lists.</item>
     </plurals>
     <string name="filter_preset_already_subscribed">Already subscribed to these lists.</string>
+    <string name="filter_preset_conflict">Preset not applied. Check allow or redirect settings for %1$s.</string>
+    <string name="filter_preset_unavailable">CoinBlocker Lists failed to download. Turn it off in Sources, then retry.</string>
     <string name="filter_preset_custom">Custom</string>
 
 </resources>

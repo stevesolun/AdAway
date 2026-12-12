@@ -90,7 +90,9 @@ public class FilterListCatalogPresetTest {
                 containsLabel(aggressive, "Phishing Army Extended"));
         assertTrue("Aggressive adds malware coverage",
                 containsLabel(aggressive, "DandelionSprout Anti-Malware"));
-        assertTrue("Aggressive adds stronger crypto coverage",
+        assertTrue("Aggressive keeps the balanced crypto list",
+                containsLabel(aggressive, "NoCoin Crypto Miners"));
+        assertFalse("CoinBlocker now serves a browser challenge instead of hosts",
                 containsLabel(aggressive, "CoinBlocker Lists"));
         assertTrue("Aggressive adds Firebog crypto coverage",
                 containsLabel(aggressive, "Prigent Crypto via Firebog"));
@@ -146,6 +148,22 @@ public class FilterListCatalogPresetTest {
                     uri.getHost() == null || uri.getHost().isEmpty());
             assertFalse(source + " entry should not contain spaces: " + entry.label,
                     entry.url.contains(" "));
+        }
+    }
+
+    @Test
+    public void presetsUsePublishedHostsFilesAndExcludeRetiredDownloads() {
+        String hosts = "https://raw.githubusercontent.com/hagezi/dns-blocklists-legacy/main/hosts/";
+        assertTrue(containsUrl(FilterListCatalog.getBalancedPreset(), hosts + "light.txt"));
+        for (String file : List.of("light", "pro", "tif")) {
+            assertTrue(containsUrl(FilterListCatalog.getAggressivePreset(), hosts + file + ".txt"));
+        }
+        for (String file : List.of("ultimate", "native.samsung")) {
+            assertTrue(containsUrl(FilterListCatalog.getAll(), hosts + file + ".txt"));
+        }
+        for (FilterListCatalog.CatalogEntry entry : FilterListCatalog.getAll()) {
+            assertFalse(entry.url, entry.url.contains("/hagezi/dns-blocklists@latest/hosts/"));
+            assertFalse(entry.url, entry.url.endsWith("/CoinBlockerLists/hosts_browser"));
         }
     }
 
