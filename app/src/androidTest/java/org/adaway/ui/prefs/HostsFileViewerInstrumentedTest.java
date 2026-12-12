@@ -191,7 +191,7 @@ public class HostsFileViewerInstrumentedTest {
         private SnapshotRead mRead;
 
         @Override
-        HostsFileSnapshot readSnapshot() throws IOException {
+        protected HostsFileSnapshot readSnapshot() throws IOException {
             return mRead.read();
         }
     }

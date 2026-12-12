@@ -48,6 +48,22 @@ public class CommandReceiverOperationInstrumentedTest {
     }
 
     @Test
+    public void oldVpnNotificationCannotApplyOrRevertOtherProtectionMethods() {
+        onMain(() -> {
+            this.model.method = AdBlockMethod.ROOT;
+            for (Command command : new Command[]{Command.START, Command.STOP}) {
+                Intent action = new Intent(CommandReceiver.SEND_COMMAND_ACTION)
+                        .putExtra(CommandReceiver.VPN_ONLY, true);
+                command.appendToIntent(action);
+                this.receiver.onReceive(this.context, action);
+                assertFalse(this.operations.isBusy());
+                assertTrue(this.tasks.isEmpty());
+            }
+            assertEquals(0, this.model.applies + this.model.reverts);
+        });
+    }
+
+    @Test
     public void heldExternalLeaseRejectsStartWithBusyFeedback() {
         assertExternalLeaseRejects(Command.START);
     }
@@ -184,26 +200,27 @@ public class CommandReceiverOperationInstrumentedTest {
         int modelLookups;
         int busyMessages;
 
-        @Override SourceOperationCoordinator getSourceOperations(Context context) {
+        @Override protected SourceOperationCoordinator getSourceOperations(Context context) {
             this.coordinatorLookups++;
             return operations;
         }
-        @Override AdBlockModel getModel(Context context) {
+        @Override protected AdBlockModel getModel(Context context) {
             this.modelLookups++;
             return model;
         }
-        @Override Executor getCommandExecutor() { return executor; }
-        @Override void showBusy(Context context) { this.busyMessages++; }
+        @Override protected Executor getCommandExecutor() { return executor; }
+        @Override protected void showBusy(Context context) { this.busyMessages++; }
     }
 
     private final class RecordingModel extends AdBlockModel {
+        AdBlockMethod method = AdBlockMethod.VPN;
         int applies;
         int reverts;
         boolean checkedFailure;
         boolean uncheckedFailure;
 
         RecordingModel(Context context) { super(context); }
-        @Override public AdBlockMethod getMethod() { return AdBlockMethod.VPN; }
+        @Override public AdBlockMethod getMethod() { return method; }
         @Override public void apply() throws HostErrorException {
             this.applies++;
             checkOwnershipAndFailure();

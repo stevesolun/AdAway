@@ -58,7 +58,7 @@ public class HomeProgressInstrumentedTest {
                     34,
                     0L,
                     false));
-            waitForProgressState(scenario, "34.0% Complete", 34, true);
+            waitForProgressState(scenario, context.getString(R.string.update_progress_percent, 34.0), 34, true);
             waitForVisibility(scenario, R.id.checkPhaseLabel, View.GONE);
             waitForVisibility(scenario, R.id.downloadPhaseLabel, View.GONE);
             waitForVisibility(scenario, R.id.parsePhaseLabel, View.GONE);
@@ -70,7 +70,7 @@ public class HomeProgressInstrumentedTest {
                     false));
             waitForProgressState(
                     scenario,
-                    "62.0% Complete - 1,234 accepted rules",
+                    context.getString(R.string.update_progress_with_rules, 62.0, 1234L),
                     62,
                     true);
 
@@ -81,7 +81,7 @@ public class HomeProgressInstrumentedTest {
                     false));
             waitForProgressState(
                     scenario,
-                    "Finalizing protection - 1,234 accepted rules",
+                    context.getString(R.string.update_progress_finalizing_with_rules, 1234L),
                     96,
                     false);
 
@@ -90,14 +90,14 @@ public class HomeProgressInstrumentedTest {
                     48,
                     1_234L,
                     true));
-            waitForProgressState(scenario, "Update stopped", 48, false);
+            waitForProgressState(scenario, context.getString(R.string.update_progress_stopped), 48, false);
 
             publishOperationState(this.context, operationState(
                     FilterOperationState.Phase.COMPLETE,
                     100,
                     1_234L,
                     false));
-            waitForProgressState(scenario, "Protection updated", 100, false);
+            waitForProgressState(scenario, context.getString(R.string.update_progress_complete), 100, false);
 
             publishOperationState(this.context, FilterOperationState.idle());
             waitForVisibility(scenario, R.id.multiPhaseProgressContainer, View.GONE);

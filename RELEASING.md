@@ -96,9 +96,8 @@ Local release verification should run the same gates where possible:
 
 ## 5. Distributing release
 
-Before sharing the any release, remember to test it.
-Release variant apk does not behave like debug variant.
-Same goes for real device versus emulator.
+Test the signed APK before sharing it. A release build can behave differently
+from a debug build, and emulator results do not establish phone compatibility.
 
 > [!IMPORTANT]
 > Stable-release sign-off requires final tests with the release APK on a real
@@ -209,6 +208,7 @@ Before pushing a release tag locally, also run the following with
 Do not put the private key on the command line.
 
 ```powershell
+$ErrorActionPreference = "Stop"
 $Version = "<version>"
 $Channel = "<stable-or-beta>"
 $Apk = "app\build\outputs\apk\directRelease\AdAway_$Version.apk"
@@ -216,7 +216,9 @@ $Sbom = "app\build\reports\sbom\adaway.cdx.json"
 $Manifest = "app\build\outputs\update\manifest.json"
 
 ./gradlew :app:assembleDirectRelease --dependency-verification=strict --no-daemon --stacktrace
+if ($LASTEXITCODE -ne 0) { throw "Direct APK build failed" }
 ./gradlew :app:generateSbom --dependency-verification=strict --no-daemon --stacktrace
+if ($LASTEXITCODE -ne 0) { throw "SBOM generation failed" }
 Copy-Item app\build\outputs\apk\directRelease\app-directRelease.apk $Apk -Force
 Get-FileHash $Apk -Algorithm SHA256 |
   ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $Apk -Leaf)" } |
@@ -234,12 +236,14 @@ Get-FileHash $Sbom -Algorithm SHA256 |
   --out $Manifest `
   --channel $Channel `
   --store adaway
+if ($LASTEXITCODE -ne 0) { throw "Manifest generation failed" }
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-license-boundary.ps1 `
   -SourceMode GitTracked -StrictSourceArchive `
   -ApkPath $Apk `
   -SbomPath $Sbom `
   -StrictArtifacts `
   -ReportPath artifact-license-boundary-report.md
+if ($LASTEXITCODE -ne 0) { throw "Release license check failed" }
 .\scripts\verify-release-artifacts.ps1 `
   --apk $Apk --apk-sha256 "$Apk.sha256" `
   --manifest $Manifest --manifest-sha256 "$Manifest.sha256" `
@@ -248,6 +252,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-license-boun
   --expected-version $Version --expected-channel $Channel --expected-store adaway `
   --expected-cert-sha256 "<release-certificate-sha256>" `
   --report local-unattested-verification.md
+if ($LASTEXITCODE -ne 0) { throw "Release verification failed" }
 ```
 
 `generate-update-manifest.ps1` and `generate-update-manifest.sh` both delegate

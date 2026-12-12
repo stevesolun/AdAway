@@ -16,12 +16,12 @@ compatibility unless a rule can be represented safely at DNS resolution time.
 | Surge/Clash `DOMAIN-SUFFIX` with no action or `REJECT` action | Stored as suffix rules | VPN/runtime suffix matching; non-block actions such as `DIRECT` are skipped; root hosts output includes only the suffix base domain |
 | ABP/uBO `||domain^` | Stored as suffix rules when no path/options are present | VPN/runtime suffix matching; browser-only options still skipped; root output includes only the suffix base domain |
 | ABP/uBO/AdGuard exceptions `@@` | Skipped | Unsupported exception semantics |
-| ABP/uBO/AdGuard cosmetics/scriptlets | Skipped | Browser-only, unsupported |
+| ABP/uBO/AdGuard cosmetics/scriptlets | Skipped in both block and allow lists, including `example.org#%#//scriptlet(...)` and `example.org ## .banner` | Browser-only. A fragment attached to a bare domain is not a comment. Use a space before a trailing comment. |
 | Conditional sections (`!#if`, `!#else`, `!#endif`) | Skip the contents of all branches, including nested sections, in block and allow lists | AdAway does not evaluate browser conditions. An unbalanced section or an update containing only unsupported rules is rejected; the previous working revision is retained. |
 | ABP/uBO path or `$options` rules | Skipped | Browser-only/context-only, unsupported |
 | Generic BIND `zone` statements | Skipped | Unsupported unless explicit RPZ block rule |
 | Wildcards | Supported only for allow-list matching | Not a general block-list feature |
-| Redirect rules | Supported from hosts-style IP mapping when redirect is enabled | DNS redirect support |
+| Redirect rules | Supported from hosts-style IP mapping when redirect is enabled | Exact hostnames only, not wildcard redirects |
 
 Suffix rules are matched on DNS label boundaries only: `example.com` matches
 `example.com` and `ads.example.com`, but not `badexample.com`. VPN mode can use

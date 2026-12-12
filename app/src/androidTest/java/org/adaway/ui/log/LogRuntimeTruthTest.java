@@ -1,17 +1,20 @@
 package org.adaway.ui.log;
 
 import static org.adaway.db.entity.HostsSource.USER_SOURCE_ID;
+import static org.adaway.db.entity.ListType.ALLOWED;
 import static org.adaway.db.entity.ListType.BLOCKED;
 import static org.adaway.db.entity.ListType.REDIRECTED;
 import static org.adaway.db.entity.RuleKind.EXACT;
 import static org.adaway.model.adblocking.AdBlockMethod.VPN;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
 import android.content.Context;
 import android.database.Cursor;
+import android.database.sqlite.SQLiteException;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
@@ -50,6 +53,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -138,6 +142,72 @@ public class LogRuntimeTruthTest {
         assertTrue(hostListItemDao.getSuffixEntriesForHost(LOG_HOST).stream()
                 .anyMatch(row -> row.getSourceId() == USER_SOURCE_ID));
         assertEquals(BLOCKED, hostEntryDao.getTypeForHost("sibling." + LOG_HOST));
+    }
+
+    @Test(timeout = 120_000)
+    public void failedUserReplacementRollsBackAndReportsFailureUntilRetry() {
+        LogViewModel model = new LogViewModel(application);
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
+                model.addListItem(LOG_HOST, ALLOWED, null));
+        waitForDiskIoIdle();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            assertEquals(Boolean.TRUE, model.getRuleSaved().getValue());
+            model.consumeRuleResult();
+        });
+        var db = database.getOpenHelper().getWritableDatabase();
+        db.execSQL("CREATE TRIGGER log_rule_insert_failure BEFORE INSERT ON hosts_lists "
+                + "WHEN NEW.host = '" + LOG_HOST + "' AND NEW.source_id = " + USER_SOURCE_ID
+                + " BEGIN SELECT RAISE(ABORT, 'test rule write'); END");
+        try {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+                model.addListItem(LOG_HOST, BLOCKED, null);
+                assertNull("Apply must wait for the transaction", model.getRuleSaved().getValue());
+            });
+            waitForDiskIoIdle();
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
+                    assertEquals(Boolean.FALSE, model.getRuleSaved().getValue()));
+            assertTrue(hostListItemDao.getExactEntriesForHost(LOG_HOST).stream()
+                    .anyMatch(row -> row.getSourceId() == USER_SOURCE_ID && row.getType() == ALLOWED));
+        } finally {
+            db.execSQL("DROP TRIGGER IF EXISTS log_rule_insert_failure");
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
+                model.addListItem(LOG_HOST, BLOCKED, null));
+        waitForDiskIoIdle();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
+                assertEquals(Boolean.TRUE, model.getRuleSaved().getValue()));
+        assertTrue(hostListItemDao.getExactEntriesForHost(LOG_HOST).stream()
+                .anyMatch(row -> row.getSourceId() == USER_SOURCE_ID && row.getType() == BLOCKED));
+    }
+
+    @Test(timeout = 60_000)
+    public void failedRefreshRetainsLastSnapshotAndRetryCanPublishEmpty() {
+        LogEntry entry = new LogEntry(LOG_HOST, BLOCKED, false);
+        LogViewModel model = new LogViewModel(application) {
+            private int reads;
+
+            @Override public List<LogEntry> readLogEntries(LogEntrySort order) {
+                return switch (++reads) {
+                    case 1 -> Collections.singletonList(entry);
+                    case 2 -> throw new SQLiteException("test read");
+                    default -> Collections.emptyList();
+                };
+            }
+        };
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(model::updateLogs);
+        waitForDiskIoIdle();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(model::updateLogs);
+        waitForDiskIoIdle();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            assertEquals(Boolean.TRUE, model.getReadFailed().getValue());
+            assertEquals(Collections.singletonList(entry), model.getLogs().getValue());
+            model.updateLogs();
+        });
+        waitForDiskIoIdle();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            assertEquals(Boolean.FALSE, model.getReadFailed().getValue());
+            assertTrue(model.getLogs().getValue().isEmpty());
+        });
     }
 
     @Test(timeout = 120_000)
@@ -261,7 +331,7 @@ public class LogRuntimeTruthTest {
         CountDownLatch captured = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         LogViewModel model = new LogViewModel(application) {
-            @Override List<LogEntry> readLogEntries(LogEntrySort order) {
+            @Override public List<LogEntry> readLogEntries(LogEntrySort order) {
                 List<LogEntry> beforeClear = super.readLogEntries(order);
                 captured.countDown();
                 try {
@@ -319,6 +389,8 @@ public class LogRuntimeTruthTest {
         if (database == null) {
             return;
         }
+        database.getOpenHelper().getWritableDatabase().execSQL(
+                "DROP TRIGGER IF EXISTS log_rule_insert_failure");
         database.getOpenHelper().getWritableDatabase().execSQL(
                 "DELETE FROM hosts_lists WHERE host = ?",
                 new Object[]{LOG_HOST});

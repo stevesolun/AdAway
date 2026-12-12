@@ -11,6 +11,7 @@ import static android.app.DownloadManager.STATUS_RUNNING;
 import static android.app.DownloadManager.STATUS_SUCCESSFUL;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertTrue;
 
 import android.content.BroadcastReceiver;
@@ -20,11 +21,16 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
+import android.os.Looper;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
+
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 @RunWith(AndroidJUnit4.class)
 public class ApkDownloadReceiverInstrumentedTest {
@@ -40,6 +46,7 @@ public class ApkDownloadReceiverInstrumentedTest {
         fixture.receiver.onReceive(fixture.context, new Intent(ACTION_DOWNLOAD_COMPLETE));
         fixture.receiver.onReceive(fixture.context,
                 new Intent(ACTION_DOWNLOAD_COMPLETE).putExtra(EXTRA_DOWNLOAD_ID, 7L));
+        fixture.receiver.work.awaitIdle();
         assertEquals(0, fixture.receiver.queryCount);
         fixture.assertNoInstallOrCleanup();
     }
@@ -56,6 +63,7 @@ public class ApkDownloadReceiverInstrumentedTest {
         fixture.broadcast();
         fixture.broadcast();
         assertFalse(fixture.receiver.handleTerminalDownload(fixture.context));
+        fixture.receiver.work.awaitIdle();
         assertEquals(5, fixture.receiver.queryCount);
         fixture.assertSingleInstall();
     }
@@ -64,6 +72,7 @@ public class ApkDownloadReceiverInstrumentedTest {
     public void immediateFallbackAndLaterBroadcastInstallOnlyOnce() {
         Fixture fixture = new Fixture();
         assertTrue(fixture.receiver.handleTerminalDownload(fixture.context));
+        fixture.receiver.work.awaitIdle();
         fixture.broadcast();
         assertEquals(1, fixture.receiver.queryCount);
         fixture.assertSingleInstall();
@@ -142,8 +151,38 @@ public class ApkDownloadReceiverInstrumentedTest {
         fixture.receiver.cancel();
         fixture.broadcast();
         assertFalse(fixture.receiver.handleTerminalDownload(fixture.context));
+        fixture.receiver.work.awaitIdle();
         assertEquals(0, fixture.receiver.queryCount);
         fixture.assertNoInstallOrCleanup();
+    }
+
+    @Test(timeout = 30_000)
+    public void cancellationAndDuplicateCompletionCannotRacePastVerification() throws Exception {
+        Fixture fixture = new Fixture();
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        fixture.receiver.duringVerification = () -> {
+            entered.countDown();
+            try {
+                assertTrue(release.await(10, TimeUnit.SECONDS));
+            } catch (InterruptedException e) {
+                throw new AssertionError(e);
+            }
+        };
+        try {
+            fixture.sendHint();
+            assertTrue(entered.await(10, TimeUnit.SECONDS));
+            fixture.sendHint();
+            assertFalse(fixture.receiver.handleTerminalDownload(fixture.context));
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(fixture.receiver::cancel);
+        } finally {
+            release.countDown();
+            fixture.receiver.work.awaitIdle();
+        }
+        assertEquals(1, fixture.receiver.queryCount);
+        assertEquals(1, fixture.receiver.verificationCount);
+        assertEquals(0, fixture.receiver.installCount);
+        fixture.assertSingleCleanup();
     }
 
     private static final class Fixture {
@@ -157,9 +196,15 @@ public class ApkDownloadReceiverInstrumentedTest {
         };
         final RecordingReceiver receiver = new RecordingReceiver(() -> terminalCount++);
 
+        void sendHint() {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
+                    receiver.onReceive(context, new Intent(ACTION_DOWNLOAD_COMPLETE)
+                            .putExtra(EXTRA_DOWNLOAD_ID, DOWNLOAD_ID)));
+        }
+
         void broadcast() {
-            receiver.onReceive(context,
-                    new Intent(ACTION_DOWNLOAD_COMPLETE).putExtra(EXTRA_DOWNLOAD_ID, DOWNLOAD_ID));
+            sendHint();
+            receiver.work.awaitIdle();
         }
 
         void assertNoInstallOrCleanup() {
@@ -174,6 +219,7 @@ public class ApkDownloadReceiverInstrumentedTest {
             assertEquals(1, receiver.uriCount);
             assertEquals(1, receiver.verificationCount);
             assertEquals(1, receiver.installCount);
+            assertTrue(receiver.handedOffOnMain);
             assertSingleCleanup();
         }
 
@@ -184,11 +230,14 @@ public class ApkDownloadReceiverInstrumentedTest {
     }
 
     private static final class RecordingReceiver extends ApkDownloadReceiver {
+        final ApkWorkProbe work = new ApkWorkProbe();
+        boolean handedOffOnMain;
         int status = STATUS_SUCCESSFUL;
         String row = "valid";
         boolean queryThrows;
         boolean uriThrows;
         boolean verified = true;
+        Runnable duringVerification = () -> {};
         Uri apkUri = APK;
         int queryCount;
         int uriCount;
@@ -200,7 +249,13 @@ public class ApkDownloadReceiverInstrumentedTest {
         }
 
         @Override
-        Cursor queryDownload(Context context) {
+        protected void executeAsync(Runnable task) {
+            super.executeAsync(work.record(task));
+        }
+
+        @Override
+        protected Cursor queryDownload(Context context) {
+            assertNotSame(Looper.getMainLooper(), Looper.myLooper());
             queryCount++;
             if (queryThrows) {
                 throw new SecurityException("Provider unavailable");
@@ -226,7 +281,8 @@ public class ApkDownloadReceiverInstrumentedTest {
         }
 
         @Override
-        Uri getDownloadedApkUri(Context context) {
+        protected Uri getDownloadedApkUri(Context context) {
+            assertNotSame(Looper.getMainLooper(), Looper.myLooper());
             uriCount++;
             if (uriThrows) {
                 throw new SecurityException("APK unavailable");
@@ -235,15 +291,18 @@ public class ApkDownloadReceiverInstrumentedTest {
         }
 
         @Override
-        boolean isVerifiedApk(Context context, Uri uri) {
+        protected boolean isVerifiedApk(Context context, Uri uri) {
+            assertNotSame(Looper.getMainLooper(), Looper.myLooper());
             assertEquals(APK, uri);
             verificationCount++;
+            duringVerification.run();
             return verified;
         }
 
         @Override
-        void installApk(Context context, Uri uri) {
+        protected void installApk(Context context, Uri uri) {
             assertEquals(APK, uri);
+            handedOffOnMain = Looper.myLooper() == Looper.getMainLooper();
             installCount++;
         }
     }

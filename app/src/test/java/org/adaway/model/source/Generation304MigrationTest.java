@@ -103,13 +103,12 @@ public class Generation304MigrationTest {
 
     @Test
     public void sourceModel_runtimeRefreshDelegatesLargeCacheDecisionToDao() throws Exception {
-        String sourceModel = readRepoFile(
-                "app/src/main/java/org/adaway/model/source/SourceModel.java");
+        String sourceModel = readSourceModel();
         String compactSourceModel = compact(sourceModel);
 
         assertTrue("Runtime refresh must rebuild through HostEntryDao so large active sets " +
                         "clear stale materialized caches and rebuild root export.",
-                compactSourceModel.contains("this.hostEntryDao.rebuildFromActiveGeneration(db);"));
+                compactSourceModel.contains("hostEntryDao.rebuildFromActiveGeneration(db)"));
         assertFalse("SourceModel must not skip runtime refresh before HostEntryDao can clear " +
                         "stale root_host_entries.",
                 sourceModel.contains("RUNTIME_CACHE_REFRESH_MAX_ROWS") ||
@@ -120,13 +119,13 @@ public class Generation304MigrationTest {
     public void hostEntryDao_suffixAllowDeletesUseStreamingTempTableWithBatchedFallback()
             throws Exception {
         String dao = compact(readRepoFile(
-                "app/src/main/java/org/adaway/db/dao/HostEntryDao.java"));
+                "app/src/main/kotlin/org/adaway/db/dao/HostEntryDao.kt"));
         String exactSuffixDelete = dao.substring(
                 dao.indexOf("WITH RECURSIVE `exact_suffixes`(`host`, `suffix`)"),
-                dao.indexOf("int deleteExactRowsAllowedByActiveSuffixRulesBatch"));
+                dao.indexOf("fun deleteExactRowsAllowedByActiveSuffixRulesBatch"));
         String suffixSuffixDelete = dao.substring(
                 dao.indexOf("WITH RECURSIVE `blocked_suffixes`(`host`, `suffix`)"),
-                dao.indexOf("int deleteSuffixRowsAllowedByActiveSuffixRulesBatch"));
+                dao.indexOf("fun deleteSuffixRowsAllowedByActiveSuffixRulesBatch"));
 
         assertTrue("Exact-row suffix allow delete must bound the generated suffix surface to " +
                         "a host batch.",
@@ -137,7 +136,7 @@ public class Generation304MigrationTest {
                 suffixSuffixDelete.contains("AND `host` > :afterHost") &&
                         suffixSuffixDelete.contains("AND (:upperHost IS NULL OR `host` <= :upperHost)"));
         assertTrue("Suffix allow deletes must advance through host_entries by indexed host ranges.",
-                dao.contains("String getHostEntryBatchUpperBound") &&
+                dao.contains("fun getHostEntryBatchUpperBound") &&
                         dao.contains("SUFFIX_ALLOW_DELETE_BATCH_SIZE"));
         assertTrue("Transactional runtime rebuilds must use the reverse-host indexed suffix " +
                         "matcher instead of scanning every host entry in Java.",
@@ -158,13 +157,13 @@ public class Generation304MigrationTest {
     @Test
     public void sourceModel_marksGenerationUnsafeWhenCarryForwardHasNoPriorCoverage()
             throws Exception {
-        String sourceModel = readRepoFile("app/src/main/java/org/adaway/model/source/SourceModel.java");
+        String sourceModel = readSourceModel();
         String compactSourceModel = compact(sourceModel);
         int failedCarryForwardStart = compactSourceModel.indexOf(
-                "for (HostsSource source : failedCarryForwardSources)");
+                "for (source in failedCarryForwardSources)");
         int deferredCarryForwardStart = compactSourceModel.indexOf(
-                "for (HostsSource source : deferredCarryForwardSources)");
-        int carryForwardEnd = compactSourceModel.indexOf("long carryForwardMs =");
+                "for (source in deferredCarryForwardSources)");
+        int carryForwardEnd = compactSourceModel.indexOf("val carryForwardMs =");
         assertTrue("Failed-source and 304 carry-forward must run before finalization.",
                 failedCarryForwardStart >= 0 && deferredCarryForwardStart > failedCarryForwardStart
                         && carryForwardEnd > deferredCarryForwardStart);
@@ -173,6 +172,11 @@ public class Generation304MigrationTest {
         String deferredCarryForward = compactSourceModel.substring(
                 deferredCarryForwardStart, carryForwardEnd);
 
+        assertInOrder(compactSourceModel,
+                "val noSuccess = changedSourceCount.get() == 0 && upToDateCount == 0",
+                "if (noSuccess && totalFailed > 0) generationUnsafe = true",
+                "for (source in failedCarryForwardSources) { if (generationUnsafe) break",
+                "for (source in deferredCarryForwardSources) { if (generationUnsafe) break");
         assertTrue("Carry-forward must inspect previous active generation coverage.",
                 sourceModel.contains("countSourceHostsForGeneration(source.getId(), oldGeneration)"));
         assertTrue("Never-synced failed sources must not be treated as migrated.",
@@ -182,72 +186,76 @@ public class Generation304MigrationTest {
                 sourceModel.contains("failedCarryForwardSources.add(source)") &&
                         sourceModel.contains("failedCarryForwardSources.add(result.source)") &&
                         failedCarryForward.contains("if (!carryForwardPreviousGeneration" +
-                                "(source, importGeneration)) { generationUnsafe.set(true); }"));
+                                "(source, importGeneration)) { generationUnsafe = true }"));
         assertTrue("304 carry-forward must mark the full-update generation unsafe and use " +
                         "the SQL dedupe surface.",
                 deferredCarryForward.contains("if (!carryForwardPreviousGeneration(source, " +
-                        "importGeneration, sqlDeduper)) { generationUnsafe.set(true); }"));
+                        "importGeneration, sqlDeduper)) { generationUnsafe = true }"));
         assertTrue("Unsafe generations must abort before activation.",
-                compactSourceModel.contains("|| generationUnsafe.get()) { " +
-                        "abortUnsafeGeneration(writableDb, importGeneration, sourceFailures); " +
-                        "postMultiPhaseProgress(MultiPhaseProgress.idle()); " +
-                        "throw new HostErrorException(DOWNLOAD_FAILED); }") &&
+                compactSourceModel.contains("if (generationUnsafe) { " +
+                        "abortUnsafeGeneration(writableDb, importGeneration, sourceFailures) " +
+                        "throw HostErrorException(DOWNLOAD_FAILED) }") &&
                         compactSourceModel.indexOf("abortUnsafeGeneration(writableDb,") <
-                                compactSourceModel.indexOf("FinalizeTimings finalizeTimings = " +
+                                compactSourceModel.indexOf("val finalizeTimings = " +
                                         "finalizeActivatedGeneration("));
+        assertInOrder(compactSourceModel, "runFullUpdate(writableDb, checkRevision)",
+                "catch (e: Exception)", "postMultiPhaseProgress(MultiPhaseProgress.idle(), true)",
+                "finally { finishUpdateOperation() }");
     }
 
     @Test
     public void sourceModel_hasNoChangeFastPathForAllUnchangedSources() throws Exception {
-        String sourceModel = readRepoFile("app/src/main/java/org/adaway/model/source/SourceModel.java");
+        String sourceModel = readSourceModel();
 
         assertTrue("Full update must track sources that actually changed.",
                 sourceModel.contains("changedSourceCount"));
         assertTrue("304 sources must defer carry-forward until the update is known to need activation.",
                 sourceModel.contains("deferredCarryForwardSources.add(result.source)"));
         assertTrue("All-304 updates must take the no-change finalization path.",
-                sourceModel.contains("Pipeline no-change fast path"));
+                sourceModel.contains("Pipeline no-change fast path") &&
+                        sourceModel.contains("!generationUnsafe && totalFailed == 0 && " +
+                                "changedSourceCount.get() == 0 && upToDateCount == totalSources"));
+        assertInOrder(compact(sourceModel), "upToDateCount == totalSources",
+                "val runtimeRebuildRequired = disabledSourceIds.isNotEmpty()",
+                "finalizeNoChange(", "} else { carryForwardAndActivate(");
         assertTrue("No-change fast path must rebuild host_entries when disabled sources changed runtime truth.",
                 sourceModel.contains("runtimeRebuildRequired"));
         assertTrue("Disabled source rows must be removed before runtime rebuild.",
-                sourceModel.contains("this.hostListItemDao.clearSourceHosts(sourceId)"));
+                sourceModel.contains("hostListItemDao.clearSourceHosts(sourceId)"));
         assertTrue("Runtime rebuild must be conditional inside the no-change path.",
                 sourceModel.contains("if (runtimeRebuildRequired)"));
         assertTrue("Changed updates must still carry forward deferred 304 sources before activation.",
-                sourceModel.contains("for (HostsSource source : deferredCarryForwardSources)"));
+                sourceModel.contains("for (source in deferredCarryForwardSources)"));
     }
 
     @Test
-    public void sourceModel_treatsNonSuccessfulHttpStatusAsDownloadFailure() throws Exception {
-        String sourceModel = readRepoFile(
-                "app/src/main/java/org/adaway/model/source/SourceModel.java");
+    public void sourceModel_onlyAcceptsCompleteHttpBodiesOrValidated304() throws Exception {
+        String sourceModel = readSourceModel();
         String downloadToTempFile = sourceModel.substring(
-                sourceModel.indexOf("private DownloadResult downloadToTempFile"),
-                sourceModel.indexOf("private static final class DownloadResult"));
+                sourceModel.indexOf("private fun downloadToTempFile"),
+                sourceModel.indexOf("private class DownloadResult"));
 
-        assertTrue("HTTP 304 is the only non-2xx response that may skip parsing.",
-                downloadToTempFile.contains("response.code() == HTTP_NOT_MODIFIED"));
-        assertTrue("HTTP 4xx/5xx responses must enter the failed-source carry-forward path.",
-                downloadToTempFile.contains("if (!response.isSuccessful())") &&
-                        downloadToTempFile.contains("return DownloadResult.failed(source, " +
-                                "\"HTTP \" + response.code())"));
-        assertTrue("Response bodies may be parsed only after the HTTP status is accepted.",
-                downloadToTempFile.indexOf("if (!response.isSuccessful())") <
-                        downloadToTempFile.indexOf("ResponseBody body = response.body()"));
+        assertInOrder(compact(downloadToTempFile),
+                "if (response.code == HTTP_NOT_MODIFIED)",
+                "request.header(IF_NONE_MATCH_HEADER) == null && request.header(IF_MODIFIED_SINCE_HEADER) == null",
+                "return DownloadResult.failed(source, \"Unexpected HTTP 304 without a validator\")",
+                "return DownloadResult.notModified(source)",
+                "if (response.code != HTTP_OK) { return DownloadResult.failed(source, \"HTTP \" + response.code) }",
+                "val body: ResponseBody? = response.body");
     }
 
     @Test
     public void sourceModel_serializesEveryPublicUpdateEntryPoint() throws Exception {
-        String sourceModel = readRepoFile("app/src/main/java/org/adaway/model/source/SourceModel.java");
+        String sourceModel = readSourceModel();
 
         assertTrue("Full update must use the shared update gate.",
                 sourceModel.contains("beginUpdateOperation(\"checkAndRetrieveHostsSources\")"));
         String legacyRetrieve = sourceModel.substring(
-                sourceModel.indexOf("public boolean retrieveHostsSources() throws HostErrorException"),
-                sourceModel.indexOf("public boolean checkAndRetrieveHostsSources()"));
+                sourceModel.indexOf("open fun retrieveHostsSources(): Boolean"),
+                sourceModel.indexOf("open fun checkAndRetrieveHostsSources()"));
         assertTrue("Legacy all-source update must delegate directly to the staged full-update " +
                         "pipeline.",
-                legacyRetrieve.contains("return checkAndRetrieveHostsSources();"));
+                legacyRetrieve.contains("= checkAndRetrieveHostsSources()"));
         assertFalse("Legacy all-source update must not keep the deleted pre-staged body.",
                 legacyRetrieve.contains("beginUpdateOperation(\"retrieveHostsSources\")") ||
                         legacyRetrieve.contains("useStagedPipelineForLegacyRetrieve()") ||
@@ -256,46 +264,51 @@ public class Generation304MigrationTest {
                 sourceModel.contains("beginUpdateOperation(\"retrieveHostsSource\")"));
         assertTrue("Scoped multi-source update must use the shared update gate.",
                 sourceModel.contains("beginUpdateOperation(\"retrieveHostsSources(list)\")"));
-        assertTrue("Every gated update path must release through the shared finalizer.",
-                sourceModel.contains("finishUpdateOperation();"));
+        assertInOrder(compact(sourceModel),
+                "beginUpdateOperation(\"source mutation\")", "finally { finishUpdateOperation() }",
+                "beginUpdateOperation(\"checkAndRetrieveHostsSources\")", "finally { finishUpdateOperation() }",
+                "beginUpdateOperation(\"retrieveHostsSource\")", "finally { finishUpdateOperation() }",
+                "beginUpdateOperation(\"retrieveHostsSources(list)\")", "finally { finishUpdateOperation() }");
         assertTrue("Colliding updates must fail explicitly instead of reporting success.",
-                sourceModel.contains("throw new HostErrorException(UPDATE_IN_PROGRESS)"));
+                sourceModel.contains("throw HostErrorException(UPDATE_IN_PROGRESS)"));
     }
 
     @Test
     public void sourceModel_passesExplicitGenerationIntoParserWorkers() throws Exception {
-        String sourceModel = compact(readRepoFile(
-                "app/src/main/java/org/adaway/model/source/SourceModel.java"));
+        String sourceModel = compact(readSourceModel());
 
         assertTrue("Full update must freeze its target generation before worker lambdas run.",
-                sourceModel.contains("final int importGeneration = activeGen + 1"));
-        assertTrue("Full update must use SQL-backed dedup instead of a heap-resident global set.",
-                sourceModel.contains("final SqlUpdateDeduper sqlDeduper = new SqlUpdateDeduper(writableDb)"));
+                sourceModel.contains("val importGeneration = activeGen + 1"));
+        String sqlDeduper = "val sqlDeduper = SqlUpdateDeduper(writableDb, stageForRoot = !vpnMode.asBoolean)";
+        assertTrue("Full and targeted updates must use SQL-backed dedup without staging root rows for VPN.",
+                sourceModel.indexOf(sqlDeduper) >= 0 &&
+                        sourceModel.indexOf(sqlDeduper) < sourceModel.lastIndexOf(sqlDeduper));
         assertTrue("Full-update URL parse workers must receive the frozen generation and SQL deduper.",
-                sourceModel.contains("parseSourceInputStream(result.source, reader, importGeneration, sqlDeduper)"));
+                sourceModel.contains("parseSourceInputStream(result.source, reader, importGeneration, " +
+                        "sqlDeduper, onBatchInserted)"));
         assertTrue("Full-update file sources must receive the frozen generation.",
-                sourceModel.contains("readSourceFile(source, importGeneration, sqlDeduper)"));
+                sourceModel.contains("readSourceFile(source, importGeneration, sqlDeduper, onBatchInserted)"));
         assertTrue("Single-source URL updates must parse into their staging generation.",
                 sourceModel.contains("parseSourceInputStream(source, reader, stagingGeneration, sqlDeduper)"));
         assertTrue("Single-source file updates must parse into their staging generation.",
                 sourceModel.contains("readSourceFile(source, stagingGeneration, sqlDeduper)"));
         assertTrue("Carry-forward must not infer the generation from mutable shared state.",
-                sourceModel.contains("carryForwardPreviousGeneration(@NonNull HostsSource source, " +
-                        "int importGeneration)"));
+                sourceModel.contains("carryForwardPreviousGeneration(source: HostsSource, " +
+                        "importGeneration: Int)"));
         assertTrue("Active full-update carry-forward must share the SQL dedup surface.",
                 sourceModel.contains("carryForwardPreviousGeneration(source, importGeneration, " +
                         "sqlDeduper)") &&
                         sourceModel.contains("copyUnseenSourceGeneration("));
         assertTrue("SourceLoader must be constructed from the explicit helper parameter.",
-                sourceModel.contains("new SourceLoader(hostsSource, generation)"));
+                sourceModel.contains("SourceLoader(hostsSource, generation)"));
     }
 
     @Test
     public void sourceLoader_usesSetBasedSqlDedupFlushOnly() throws Exception {
         String sourceLoader = readRepoFile(
-                "app/src/main/java/org/adaway/model/source/SourceLoader.java");
+                "app/src/main/kotlin/org/adaway/model/source/SourceLoader.kt");
         String sqlDeduper = readRepoFile(
-                "app/src/main/java/org/adaway/model/source/SqlUpdateDeduper.java");
+                "app/src/main/kotlin/org/adaway/model/source/SqlUpdateDeduper.kt");
 
         assertTrue("SQL dedup imports must stage parsed rows before the set-based flush.",
                 sourceLoader.contains("compilePendingInsertStatement()") &&
@@ -337,7 +350,7 @@ public class Generation304MigrationTest {
 
     @Test
     public void rootModelUsesExplicitRootApplyCursors() throws Exception {
-        String rootModel = readRepoFile("app/src/main/java/org/adaway/model/root/RootModel.java");
+        String rootModel = readRepoFile("app/src/main/kotlin/org/adaway/model/root/RootModel.kt");
 
         assertTrue("Root apply must use the materialized root export cursor for the normal path.",
                 rootModel.contains("getRootHostsFileCursorMaterialized()"));
@@ -355,188 +368,202 @@ public class Generation304MigrationTest {
 
     @Test
     public void largeRootExportSkipsRedirectPhaseWhenNoRedirectRules() throws Exception {
-        String dao = readRepoFile("app/src/main/java/org/adaway/db/dao/HostEntryDao.java");
+        String dao = compact(readRepoFile("app/src/main/kotlin/org/adaway/db/dao/HostEntryDao.kt"));
 
         assertTrue("Large root export must read redirected rule count from cached stats.",
                 dao.contains("SELECT `redirected_count` FROM `hosts_stats` WHERE `id` = 0") &&
-                        dao.contains("boolean hasRedirectRules = " +
+                        dao.contains("val hasRedirectRules = " +
                                 "getRedirectedEntryCountNow() > 0"));
         assertTrue("Direct root export must skip redirected-row scans when no redirect exists.",
-                dao.contains("if (hasRedirectRules) {\n" +
-                        "            insertRootExportRedirectedRows(db, false, " +
-                        "activeGeneration);"));
+                dao.contains("if (hasRedirectRules) { " +
+                        "insertRootExportRedirectedRows(db, false, activeGeneration) " +
+                        "insertRootExportRedirectedRows(db, true, activeGeneration) }"));
         assertTrue("Staged root export must skip redirected-row scans when no redirect exists.",
-                dao.contains("if (hasRedirectRules) {\n" +
-                        "            insertRootExportStagedRedirectedRows(db, false, " +
-                        "activeGeneration);"));
+                dao.contains("if (hasRedirectRules) { " +
+                        "insertRootExportStagedRedirectedRows(db, false, activeGeneration) " +
+                        "insertRootExportStagedRedirectedRows(db, true, activeGeneration) }"));
         assertTrue("Large root export must pass the redirect guard to staged and direct paths.",
-                dao.contains("hasWildcardExactAllowRules, hasRedirectRules,\n" +
-                        "                        activeGeneration"));
+                dao.contains("materializeRootExportFromStagedCandidates( db, hasAllowRules, " +
+                        "hasWildcardExactAllowRules, hasRedirectRules, activeGeneration, stagedCandidateRows)") &&
+                        dao.contains("materializeRootExportFromActiveRules( db, hasAllowRules, " +
+                                "hasWildcardExactAllowRules, hasRedirectRules, activeGeneration)"));
     }
 
     @Test
     public void sourceModel_finalizesGenerationAndRuntimeTruthAtomically() throws Exception {
-        String sourceModel = compact(readRepoFile(
-                "app/src/main/java/org/adaway/model/source/SourceModel.java"));
+        String sourceModel = compact(readSourceModel());
         String activatedFinalizer = sourceModel.substring(
-                sourceModel.indexOf("private FinalizeTimings finalizeActivatedGeneration("),
-                sourceModel.indexOf("private FinalizeTimings finalizeNoChange("));
+                sourceModel.indexOf("private fun finalizeActivatedGeneration("),
+                sourceModel.indexOf("private fun finalizeNoChange("));
 
         assertTrue("Full update must use the atomic finalizer instead of split commits.",
-                sourceModel.contains("FinalizeTimings finalizeTimings = finalizeActivatedGeneration("));
-        assertTrue("Atomic finalizer must wrap activation, cleanup, and runtime rebuild.",
-                sourceModel.contains("this.database.runInTransaction(() -> { " +
-                        "SupportSQLiteDatabase db = this.database.getOpenHelper().getWritableDatabase();"));
+                sourceModel.contains("val finalizeTimings = finalizeActivatedGeneration("));
+        int begin = activatedFinalizer.indexOf("database.runInTransaction(Runnable {");
+        int end = activatedFinalizer.indexOf("})", begin);
+        assertTrue("Atomic finalizer must wrap activation, cleanup and cache invalidation.",
+                begin >= 0 && end > begin);
+        String transaction = activatedFinalizer.substring(begin, end);
+        assertTrue(transaction.contains("val db = database.openHelper.writableDatabase"));
         assertTrue("Disabled-source cleanup must happen inside the publish transaction.",
-                sourceModel.contains("applyDisabledSourceFinalization(disabledSourceIds);"));
+                transaction.contains("applyDisabledSourceFinalization(disabledSourceIds)"));
         assertTrue("Source metadata commits must happen inside the publish transaction.",
-                sourceModel.contains("applySourceCommits(sourceCommits);"));
+                transaction.contains("applySourceCommits(sourceCommits)"));
         assertTrue("Active generation must be flipped inside the publish transaction.",
-                sourceModel.contains("setActiveGeneration(db, importGeneration);"));
+                transaction.contains("setActiveGeneration(db, importGeneration)"));
         assertTrue("Generation publish must invalidate stale root-export materialization before " +
                         "the async runtime rebuild can race with root apply.",
-                activatedFinalizer.contains("this.hostEntryDao.invalidateRootExportMaterializedCache();"));
+                transaction.contains("hostEntryDao.invalidateRootExportMaterializedCache()"));
         assertTrue("Root-export invalidation must happen before scheduling async runtime refresh.",
-                activatedFinalizer.indexOf(
-                        "this.hostEntryDao.invalidateRootExportMaterializedCache();") <
-                        activatedFinalizer.indexOf("scheduleRuntimeCacheRefresh();"));
+                end < activatedFinalizer.indexOf("invalidateVpnRulesCache()") &&
+                        activatedFinalizer.indexOf("invalidateVpnRulesCache()") <
+                                activatedFinalizer.indexOf("scheduleRuntimeCacheRefresh()"));
+        assertInOrder(transaction, "applyDisabledSourceFinalization(disabledSourceIds)",
+                "applySourceFailures(sourceFailures)", "applySourceCommits(sourceCommits)",
+                "setActiveGeneration(db, importGeneration)",
+                "cleanupNonActiveGenerations(db, importGeneration)",
+                "hostEntryDao.invalidateRootExportMaterializedCache()");
         assertFalse("Full update must not flip active generation, clean old rows, then sync in " +
                         "separate committed operations.",
-                sourceModel.contains("setActiveGeneration(writableDb, importGeneration); " +
-                        "long cleanupStartedMs = SystemClock.elapsedRealtime(); " +
-                        "cleanupNonActiveGenerations(writableDb, importGeneration);"));
+                sourceModel.contains("setActiveGeneration(writableDb, importGeneration) " +
+                        "val cleanupStartedMs = SystemClock.elapsedRealtime() " +
+                        "cleanupNonActiveGenerations(writableDb, importGeneration)"));
     }
 
     @Test
     public void sourceModel_defersFullUpdateSourceMetadataUntilPublish() throws Exception {
-        String sourceModel = compact(readRepoFile(
-                "app/src/main/java/org/adaway/model/source/SourceModel.java"));
+        String sourceModel = compact(readSourceModel());
         String stagedUpdate = sourceModel.substring(
-                sourceModel.indexOf("public boolean checkAndRetrieveHostsSources() " +
-                        "throws HostErrorException"),
-                sourceModel.indexOf("private static int ensureAndGetActiveGeneration"));
+                sourceModel.indexOf("open fun checkAndRetrieveHostsSources(): Boolean"),
+                sourceModel.indexOf("private fun ensureAndGetActiveGeneration"));
 
         assertTrue("Successful source metadata must be recorded as pending commit state.",
                 stagedUpdate.contains("sourceCommits.add(SourceCommit.changed("));
+        String skippedWrite = "hostsSourceDao.updateSkippedCount(";
+        assertTrue("Only committed bodies may update skipped counts.",
+                sourceModel.indexOf(skippedWrite) == sourceModel.lastIndexOf(skippedWrite));
+        assertInOrder(sourceModel, "private fun applySourceCommits(",
+                "commit.skippedCount?.let { " + skippedWrite, "private fun applySourceFailures(");
         assertTrue("304 stale-error clearing must be recorded as pending commit state.",
                 stagedUpdate.contains("sourceCommits.add(SourceCommit.unchanged(result.source.getId()))"));
         assertTrue("Failed source errors must be recorded separately from success metadata.",
                 stagedUpdate.contains("sourceFailures.add(SourceFailure.of("));
         assertFalse("Full-update workers must not publish ETag directly before generation " +
                         "finalization.",
-                stagedUpdate.contains("hostsSourceDao.updateEntityTag(result.source.getId()"));
+                stagedUpdate.contains("hostsSourceDao.updateEntityTag("));
         assertFalse("Full-update workers must not publish modification dates directly before " +
                         "generation finalization.",
-                stagedUpdate.contains("hostsSourceDao.updateModificationDates(result.source.getId()"));
+                stagedUpdate.contains("hostsSourceDao.updateModificationDates("));
         assertFalse("Full-update workers must not clear download errors directly before " +
                         "generation finalization.",
-                stagedUpdate.contains("hostsSourceDao.clearDownloadError(result.source.getId())"));
+                stagedUpdate.contains("hostsSourceDao.clearDownloadError("));
     }
 
     @Test
     public void sourceModel_abortsStoppedUpdatesBeforeGenerationActivation() throws Exception {
-        String sourceModel = compact(readRepoFile(
-                "app/src/main/java/org/adaway/model/source/SourceModel.java"));
+        String sourceModel = compact(readSourceModel());
 
+        assertTrue("Stopping must withhold the receipt and return false to boolean callers.",
+                sourceModel.contains("if (!update.publish(writableDb, disabledSourceIds, totalSources)) return null") &&
+                        sourceModel.contains("checkAndRetrieveHostsSources(): Boolean = " +
+                                "retrieveHostsSourcesWithReceipt() != null"));
         assertTrue("Stopped updates must clean the staging generation and abort before " +
                         "carry-forward or active generation finalization.",
                 sourceModel.contains("if (progressBuilder.isStopped()) { " +
-                        "cleanupGeneration(writableDb, importGeneration); " +
-                        "progressBuilder.setFinalizing(false); " +
-                        "progressBuilder.setComplete(false); " +
-                        "postMultiPhaseProgress(progressBuilder.build(), true); " +
-                        "postIdleAfterTerminal(); " +
-                        "return null; }"));
+                        "cleanupGeneration(writableDb, importGeneration) " +
+                        "progressBuilder.setFinalizing(false) " +
+                        "progressBuilder.setComplete(false) " +
+                        "postMultiPhaseProgress(progressBuilder.build(), true) " +
+                        "postIdleAfterTerminal() " +
+                        "return false }"));
         assertTrue("Stopped update workers must not publish a partial generation.",
                 sourceModel.indexOf("if (progressBuilder.isStopped()) { " +
-                        "cleanupGeneration(writableDb, importGeneration);") <
-                        sourceModel.indexOf("FinalizeTimings finalizeTimings = " +
+                        "cleanupGeneration(writableDb, importGeneration)") <
+                        sourceModel.indexOf("val finalizeTimings = " +
                                 "finalizeActivatedGeneration("));
     }
 
     @Test
     public void sourceModel_ignoresProgressControlsAfterTerminalStates() throws Exception {
-        String sourceModel = compact(readRepoFile(
-                "app/src/main/java/org/adaway/model/source/SourceModel.java"));
+        String sourceModel = compact(readSourceModel());
 
         assertTrue("Pause/resume/stop requests must share the same update-control gate.",
-                sourceModel.contains("private boolean canControlCurrentUpdate()") &&
-                        sourceModel.contains("if (!canControlCurrentUpdate()) { return; }"));
+                sourceModel.contains("private fun canControlCurrentUpdate(): Boolean") &&
+                        sourceModel.contains("fun requestPause() { if (!canControlCurrentUpdate()) return") &&
+                        sourceModel.contains("fun requestResume() { if (!canControlCurrentUpdate()) return") &&
+                        sourceModel.contains("fun requestStop() { if (!canControlCurrentUpdate()) return"));
         assertTrue("Update controls must be ignored after the update is no longer running.",
-                sourceModel.contains("return this.updateInProgress.get()"));
+                sourceModel.contains("canControlCurrentUpdate(): Boolean = updateInProgress.get()"));
         assertTrue("Update controls must be ignored once a stop request is terminal.",
-                sourceModel.contains("&& !this.progressBuilder.isStopped()"));
+                sourceModel.contains("&& !progressBuilder.isStopped()"));
         assertTrue("Update controls must be ignored while finalization is publishing runtime truth.",
-                sourceModel.contains("&& !this.progressBuilder.isFinalizing()"));
+                sourceModel.contains("&& !progressBuilder.isFinalizing()"));
         assertTrue("Update controls must be ignored after completion is already published.",
-                sourceModel.contains("&& !this.progressBuilder.isComplete()"));
+                sourceModel.contains("&& !progressBuilder.isComplete()"));
     }
 
     @Test
     public void sourceModel_defersTargetedMultiSourcePromotionUntilFinalRuntimeRebuild()
             throws Exception {
-        String sourceModel = compact(readRepoFile(
-                "app/src/main/java/org/adaway/model/source/SourceModel.java"));
+        String sourceModel = compact(readSourceModel());
+        String worker = "private fun retrieveHostsSource(source: HostsSource, " +
+                "syncAfter: Boolean): TargetedSourceUpdate?";
         assertTrue("Targeted update worker must return staged work for final batch publication.",
-                sourceModel.contains("private TargetedSourceUpdate retrieveHostsSource("));
+                sourceModel.contains(worker));
 
         String listUpdate = sourceModel.substring(
-                sourceModel.indexOf("public void retrieveHostsSources(@NonNull List<Integer> sourceIds)"),
-                sourceModel.indexOf("private TargetedSourceUpdate retrieveHostsSource("));
+                sourceModel.indexOf("open fun retrieveHostsSources(sourceIds: List<Int>)"),
+                sourceModel.indexOf(worker));
         String singleUpdate = sourceModel.substring(
-                sourceModel.indexOf("private TargetedSourceUpdate retrieveHostsSource("),
-                sourceModel.indexOf("public void syncHostEntries()"));
+                sourceModel.indexOf(worker),
+                sourceModel.indexOf("open fun syncHostEntries()"));
 
         assertTrue("Targeted multi-source updates must collect every deferred finalization, " +
                         "not only staged row promotions.",
-                listUpdate.contains("List<TargetedSourceUpdate> finalizationUpdates = " +
-                        "new ArrayList<>()"));
+                listUpdate.contains("val finalizationUpdates = ArrayList<TargetedSourceUpdate>()") &&
+                        listUpdate.contains("finalizationUpdates.add(update)"));
         assertTrue("Targeted multi-source updates must preserve order while removing duplicate ids.",
-                listUpdate.contains("List<Integer> uniqueSourceIds = " +
-                        "new ArrayList<>(new LinkedHashSet<>(sourceIds))"));
+                listUpdate.contains("val uniqueSourceIds = LinkedHashSet(sourceIds)") &&
+                        listUpdate.contains("for (sourceId in uniqueSourceIds)"));
         assertTrue("Targeted multi-source updates must publish staged rows in one finalizer.",
                 listUpdate.contains("finalizeStagedSourceGenerations(finalizationUpdates)"));
-        assertTrue("Targeted multi-source updates must capture per-source staged work.",
-                listUpdate.contains("TargetedSourceUpdate update = " +
-                        "retrieveHostsSource(sourceId, false)"));
+        assertInOrder(listUpdate, "for (sourceId in uniqueSourceIds)",
+                "val source = findTargetSource(sourceId) ?: continue",
+                "if (!source.isEnabled) continue",
+                "val update = retrieveHostsSource(source, false) ?: continue");
         assertFalse("Targeted multi-source updates must not iterate duplicate-prone source ids.",
-                listUpdate.contains("for (int sourceId : sourceIds)"));
+                listUpdate.contains("for (sourceId in sourceIds)"));
         assertFalse("Targeted multi-source updates must not delegate to a per-source method that " +
                         "can publish each source independently.",
-                listUpdate.contains("for (int sourceId : sourceIds) { " +
-                        "retrieveHostsSource(sourceId, false); }"));
-        assertTrue("Per-source targeted updates must return staged changed sources to the caller.",
-                singleUpdate.contains("stagedUpdate = TargetedSourceUpdate.changed(") &&
-                        singleUpdate.contains("return stagedUpdate;"));
-        assertTrue("Batch disabled-source cleanup must be deferred to finalization.",
-                singleUpdate.contains("return syncAfter ? null : " +
-                        "TargetedSourceUpdate.disabled(sourceId)"));
-        assertTrue("Batch 304 metadata must be deferred to finalization.",
-                singleUpdate.contains("TargetedSourceUpdate.metadataOnly("));
-        assertFalse("Batch disabled-source cleanup must not clear source rows inline.",
-                singleUpdate.contains("if (!source.isEnabled()) { " +
-                        "this.hostListItemDao.clearSourceHosts(sourceId);"));
+                listUpdate.contains("retrieveHostsSource(source, true)") ||
+                        listUpdate.contains("retrieveHostsSource(sourceId)") ||
+                        listUpdate.contains("retrieveHostsSourceWithReceipt(sourceId)"));
+        assertFalse("A targeted batch cannot request disabled-source cleanup.",
+                listUpdate.contains("TargetedSourceUpdate.disabled(") ||
+                        singleUpdate.contains("TargetedSourceUpdate.disabled("));
+        assertInOrder(singleUpdate, "TargetedSourceUpdate.metadataOnly(source,",
+                "TargetedSourceUpdate.changed(source,", "if (syncAfter)",
+                "finalizeStagedSourceGenerations(listOf(update))",
+                "else { stagedUpdate = update }", "return stagedUpdate");
         assertFalse("Batch 304 metadata must not publish ETag inline.",
-                singleUpdate.contains("this.hostsSourceDao.updateEntityTag(source.getId(), " +
-                        "result.entityTag);"));
+                singleUpdate.contains("hostsSourceDao.updateEntityTag("));
         assertFalse("Batch 304 metadata must not publish modification dates inline.",
-                singleUpdate.contains("this.hostsSourceDao.updateModificationDates(sourceId, " +
-                        "localModificationDate, onlineModificationDate);"));
+                singleUpdate.contains("hostsSourceDao.updateModificationDates("));
         assertFalse("Batch per-source work must not promote staged rows before the final " +
                         "runtime rebuild.",
-                singleUpdate.contains("promoteStagedSourceGeneration( sourceId, " +
-                        "activeGeneration, stagingGeneration);"));
+                singleUpdate.contains("promoteStagedSourceGeneration("));
         assertTrue("Single-source downloads must keep reporting current-list progress.",
-                singleUpdate.contains("downloadToTempFile(source, (label, withinFraction)") &&
-                        sourceModel.contains("progress.onProgress(source.getLabel()"));
+                singleUpdate.contains("downloadToTempFile(source) { label, withinFraction ->") &&
+                        sourceModel.contains("progress.onProgress(sourceLabel(source), fraction.coerceIn("));
     }
 
     @Test
     public void userRuleMutationSurfaceReusesSourceModelRuntimeSync() throws Exception {
         String domainChecker = readRepoFile(
-                "app/src/main/java/org/adaway/ui/domainchecker/DomainCheckerViewModel.java");
+                "app/src/main/kotlin/org/adaway/ui/domainchecker/DomainCheckerViewModel.kt");
         Path aiExecutor = repoRoot().resolve(
                 "app/src/main/java/org/adaway/model/ai/AiActionExecutor.java");
+        Path kotlinAiExecutor = repoRoot().resolve(
+                "app/src/main/kotlin/org/adaway/model/ai/AiActionExecutor.kt");
 
         assertFalse("Domain checker user-rule writes must not use the no-DB HostEntryDao.sync() " +
                         "fallback.",
@@ -544,21 +571,22 @@ public class Generation304MigrationTest {
         assertTrue("Domain checker user-rule writes must reuse SourceModel.syncHostEntries().",
                 domainChecker.contains("getSourceModel().syncHostEntries()"));
         assertFalse("AI user-rule mutation surface is removed from the product.",
-                Files.exists(aiExecutor));
+                Files.exists(aiExecutor) || Files.exists(kotlinAiExecutor));
     }
 
     @Test
     public void appDatabaseSeedsUserSourceBeforeSafetyAllowlist() throws Exception {
         String appDatabase = compact(readRepoFile(
-                "app/src/main/java/org/adaway/db/AppDatabase.java"));
+                "app/src/main/kotlin/org/adaway/db/AppDatabase.kt"));
 
         assertTrue("Database creation must seed default sources before WaTg allowlist inserts " +
                         "user-list rows.",
-                appDatabase.contains("AppDatabase.initialize(context, instance); " +
-                        "WaTgSafetyAllowlist.ensureAllowlistSync(context);"));
+                appDatabase.contains("initialize(getInstance(context)) " +
+                        "WaTgSafetyAllowlist.ensureAllowlistSync(context) " +
+                        "SiteCompatibilityAllowlist.ensureAllowlistSync(context)"));
         assertFalse("WaTg allowlist must not race source initialization from a separate " +
                         "onCreate task.",
-                appDatabase.contains("WaTgSafetyAllowlist.ensureAllowlist(context);"));
+                appDatabase.contains("WaTgSafetyAllowlist.ensureAllowlist(context)"));
     }
 
     // -------------------------------------------------------------------------
@@ -743,6 +771,19 @@ public class Generation304MigrationTest {
 
         assertFalse("A failed enabled source with no previous generation is partial coverage.",
                 migrated);
+    }
+
+    private static String readSourceModel() throws Exception {
+        return readRepoFile("app/src/main/kotlin/org/adaway/model/source/SourceModel.kt");
+    }
+
+    private static void assertInOrder(String source, String... steps) {
+        int offset = 0;
+        for (String step : steps) {
+            int next = source.indexOf(step, offset);
+            assertTrue("Missing or out-of-order step: " + step, next >= 0);
+            offset = next + step.length();
+        }
     }
 
     private static String readRepoFile(String relativePath) throws Exception {

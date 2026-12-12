@@ -199,16 +199,16 @@ public class DomainCheckerRuntimeTruthTest {
             HomeActivity activity = showDomainChecker(scenario);
 
             assertDomainStatus(activity, BLOCKED_HOST,
-                    context.getString(R.string.domain_checker_status_blocked),
+                    rootStatus(R.string.domain_checker_status_blocked),
                     context.getString(R.string.domain_checker_filter_source_format, SOURCE_LABEL));
             assertDomainStatus(activity, REDIRECTED_HOST,
-                    context.getString(R.string.redirect_hosts_label),
+                    rootStatus(R.string.redirect_hosts_label),
                     context.getString(R.string.domain_checker_filter_source_format, SOURCE_LABEL));
             assertDomainStatus(activity, ALLOWED_HOST,
-                    context.getString(R.string.allowed_hosts_label),
+                    rootStatus(R.string.allowed_hosts_label),
                     context.getString(R.string.domain_checker_already_allowed));
             assertDomainStatus(activity, "downloaded-child." + SUFFIX_HOST,
-                    context.getString(R.string.allowed_hosts_label),
+                    rootStatus(R.string.allowed_hosts_label),
                     context.getString(R.string.domain_checker_filter_source_format, SOURCE_LABEL)
                             + "\n" + downloaded);
             scenario.onActivity(a -> {
@@ -217,9 +217,57 @@ public class DomainCheckerRuntimeTruthTest {
             });
             UiEvidence.capture(context, "domain-checker-downloaded-allow-provenance");
             assertDomainStatus(activity, UNKNOWN_HOST,
-                    context.getString(R.string.domain_checker_status_unknown),
+                    rootStatus(R.string.domain_checker_status_unknown),
                     context.getString(R.string.domain_checker_not_blocked));
             scenario.onActivity(a -> assertTrue(a.findViewById(R.id.blockButton).isShown()));
+        }
+    }
+
+    @Test(timeout = 120_000)
+    public void rejectedLegacyRedirectDoesNotClaimDeliveryOrOfferAnIneffectiveAllow() {
+        PreferenceHelper.setAbBlockMethod(application, VPN);
+        insertItem(UNKNOWN_HOST, REDIRECTED, EXACT, USER_SOURCE_ID, "fd00::1");
+        try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
+            HomeActivity activity = showDomainChecker(scenario);
+            checkDomainInUi(activity, UNKNOWN_HOST);
+            waitForVisibleText(activity, context.getString(R.string.domain_checker_redirect_rejected));
+            waitForVisibleText(activity, context.getString(R.string.domain_checker_rejected_guidance));
+            waitForVisibleText(activity, context.getString(R.string.domain_checker_redirect_rule, "fd00::1"));
+            scenario.onActivity(current -> assertFalse(current.findViewById(R.id.unblockButton).isShown()));
+        }
+    }
+
+    @Test(timeout = 120_000)
+    public void personalBlockAndRedirectHaveDistinctActionsAndDeleteOnlyTheChosenRule() {
+        PreferenceHelper.setAbBlockMethod(application, VPN);
+        String target = "9.9.9.9";
+        insertItem(UNKNOWN_HOST, BLOCKED, EXACT, USER_SOURCE_ID, null);
+        insertItem(UNKNOWN_HOST, REDIRECTED, EXACT, USER_SOURCE_ID, target);
+        String redirect = context.getString(R.string.domain_checker_redirect_rule, target);
+        String block = context.getString(R.string.domain_checker_overridden,
+                context.getString(R.string.domain_checker_block_rule));
+        try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
+            HomeActivity activity = showDomainChecker(scenario);
+            checkDomainInUi(activity, UNKNOWN_HOST);
+            waitForVisibleText(activity, redirect);
+            waitForVisibleText(activity, block);
+            waitForVisibleText(activity, context.getString(R.string.domain_checker_redirect_priority));
+            scenario.onActivity(current -> {
+                assertFalse(current.findViewById(R.id.unblockButton).isShown());
+                ViewGroup container = current.findViewById(R.id.sourcesContainer);
+                java.util.ArrayList<View> actions = new java.util.ArrayList<>();
+                container.addFocusables(actions, View.FOCUS_FORWARD, View.FOCUSABLES_ALL);
+                String deleteBlock = context.getString(R.string.domain_checker_delete_action, block, UNKNOWN_HOST);
+                String deleteRedirect = context.getString(R.string.domain_checker_delete_action, redirect, UNKNOWN_HOST);
+                assertTrue(actions.stream().anyMatch(v -> deleteBlock.equals(v.getContentDescription())));
+                View button = actions.stream().filter(v -> deleteRedirect.equals(v.getContentDescription()))
+                        .findFirst().orElseThrow();
+                assertTrue(button.performClick());
+            });
+            waitForUserRule(UNKNOWN_HOST, REDIRECTED, false);
+            waitForUserRule(UNKNOWN_HOST, BLOCKED, true);
+            waitForVisibleText(activity, context.getString(R.string.domain_checker_status_blocked));
+            scenario.onActivity(current -> assertTrue(current.findViewById(R.id.unblockButton).isShown()));
         }
     }
 
@@ -286,7 +334,7 @@ public class DomainCheckerRuntimeTruthTest {
             checkDomainInUi(activity, pastedInput);
 
             waitForVisibleText(activity, BLOCKED_HOST);
-            waitForVisibleText(activity, context.getString(R.string.domain_checker_status_blocked));
+            waitForVisibleText(activity, rootStatus(R.string.domain_checker_status_blocked));
             waitForVisibleText(activity,
                     context.getString(R.string.domain_checker_filter_source_format, SOURCE_LABEL));
         }
@@ -304,31 +352,40 @@ public class DomainCheckerRuntimeTruthTest {
             HomeActivity activity = showDomainChecker(scenario);
 
             checkDomainInUi(activity, pastedBlockedInput);
-            waitForVisibleText(activity, context.getString(R.string.domain_checker_status_blocked));
+            waitForVisibleText(activity, rootStatus(R.string.domain_checker_status_blocked));
             clickVisibleView(activity, R.id.unblockButton, "Add to Allow List");
             waitForUserRule(BLOCKED_HOST, ALLOWED, true);
             waitForRuntimeType(BLOCKED_HOST, ALLOWED);
-            waitForVisibleText(activity, context.getString(R.string.allowed_hosts_label));
+            waitForVisibleText(activity, rootStatus(R.string.allowed_hosts_label));
+            waitForVisibleText(activity, context.getString(R.string.domain_checker_root_saved, BLOCKED_HOST));
 
             clickVisibleView(activity, R.id.removeAllowButton, "Remove Allow List rule");
             waitForUserRule(BLOCKED_HOST, ALLOWED, false);
             waitForRuntimeType(BLOCKED_HOST, BLOCKED);
-            waitForVisibleText(activity, context.getString(R.string.domain_checker_status_blocked));
+            waitForVisibleText(activity, rootStatus(R.string.domain_checker_status_blocked));
 
             checkDomainInUi(activity, pastedUnknownInput);
-            waitForVisibleText(activity, context.getString(R.string.domain_checker_status_unknown));
+            waitForVisibleText(activity, rootStatus(R.string.domain_checker_status_unknown));
             clickVisibleView(activity, R.id.blockButton, "Add to Block List");
             waitForUserRule(UNKNOWN_HOST, BLOCKED, true);
             waitForRuntimeType(UNKNOWN_HOST, BLOCKED);
-            waitForVisibleText(activity, context.getString(R.string.domain_checker_status_blocked));
+            waitForVisibleText(activity, rootStatus(R.string.domain_checker_status_blocked));
+            waitForVisibleText(activity, context.getString(R.string.domain_checker_root_saved, UNKNOWN_HOST));
+            scenario.onActivity(a -> assertFalse(hasVisibleText(a.getWindow().getDecorView(),
+                    context.getString(R.string.domain_checker_blocked_snack, UNKNOWN_HOST))));
             waitForVisibleText(activity, context.getString(R.string.domain_checker_user_source_format,
                     context.getString(R.string.hosts_user_source)));
 
             clickVisibleButtonText(activity, context.getString(R.string.domain_checker_delete_rule));
             waitForUserRule(UNKNOWN_HOST, BLOCKED, false);
             waitForRuntimeType(UNKNOWN_HOST, ALLOWED);
-            waitForVisibleText(activity, context.getString(R.string.domain_checker_status_unknown));
+            waitForVisibleText(activity, rootStatus(R.string.domain_checker_status_unknown));
+            waitForVisibleText(activity, context.getString(R.string.domain_checker_root_saved, UNKNOWN_HOST));
         }
+    }
+
+    private String rootStatus(int label) {
+        return context.getString(R.string.domain_checker_root_status, context.getString(label));
     }
 
     private DomainCheckResult check(String host) throws InterruptedException {

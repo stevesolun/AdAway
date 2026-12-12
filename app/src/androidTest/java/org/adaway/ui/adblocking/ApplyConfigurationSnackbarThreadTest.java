@@ -271,13 +271,13 @@ public class ApplyConfigurationSnackbarThreadTest {
         }
 
         @Override
-        boolean isTunnelEstablished(Context context) {
+        protected boolean isTunnelEstablished(Context context) {
             tunnelChecks++;
             return established;
         }
 
         @Override
-        void endLoading(ApplyOutcome result) {
+        protected void endLoading(ApplyOutcome result) {
             completionThread = Thread.currentThread();
             outcome = result;
             try {

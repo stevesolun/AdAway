@@ -3,5 +3,14 @@
     <string name="domain_checker_invalid_input">Enter a valid domain or HTTP/HTTPS URL without login details.</string>
     <string name="domain_checker_check_failed">Could not check this domain. Please try again.</string>
     <string name="domain_checker_change_failed">Could not finish updating rules. Check the domain and try again.</string>
+    <string name="domain_checker_root_status">Saved rules: %1$s</string>
+    <string name="domain_checker_root_saved">Saved the change for %1$s. It has not been applied to the system hosts file.</string>
     <string name="domain_checker_allow_source_rule_format" translatable="false">%1$s\n%2$s</string>
+    <string name="domain_checker_block_rule">Block</string>
+    <string name="domain_checker_redirect_rule">Redirect to %1$s</string>
+    <string name="domain_checker_overridden">%1$s (overridden)</string>
+    <string name="domain_checker_delete_action">Delete rule: %1$s for %2$s</string>
+    <string name="domain_checker_redirect_priority">Redirects take priority over allow rules. Remove the redirect or disable its source to stop it.</string>
+    <string name="domain_checker_redirect_rejected">Redirect rejected</string>
+    <string name="domain_checker_rejected_guidance">The VPN cannot use this destination. Remove the redirect, change it to a public IP address or disable its filter.</string>
 </resources>

@@ -147,6 +147,13 @@ jobs:
       - name: Run unit tests
         run: ./gradlew test --dependency-verification=strict --stacktrace
 
+      - name: Check filter priority, license notices and VPN consent
+        run: |
+          python3 scripts/tests/test_domain_checker_allow_sql.py
+          python3 scripts/tests/test_root_export_sql.py
+          python3 scripts/tests/test_license_boundary.py
+          ruby scripts/tests/vpn-runtime-state.Tests.rb
+
       - name: Check debug and release signing isolation
         run: bash scripts/tests/check-debug-signing-policy.sh
 
@@ -417,7 +424,9 @@ jobs:
 
       - name: Run connected Android tests
         shell: bash
-        timeout-minutes: 25
+        # The previous 800-test gate took up to 24m57s. Keep diagnostics and
+        # minified startup under the same 50-minute job limit for 1,000+ cases.
+        timeout-minutes: 40
         run: |
           set -euo pipefail
           ./gradlew :app:connectedDebugAndroidTest --dependency-verification=strict --stacktrace

@@ -166,9 +166,9 @@
 
     <!--Adware-->
     <string name="adware_header">Adware</string>
-    <string name="adware_description">Aquí puedes encontrar adware instalado, aplicaciones malas que no pueden ser bloqueadas por AdAway. Estas aplicaciones utilizan, por ejemplo, notificaciones Airpush que aparecen incluso cuando la aplicación no se está ejecutando o incluso cambian el tono de llamada. La única contramedida disponible es desinstalar esas aplicaciones haciendo clic en los elementos de la lista.</string>
+    <string name="adware_description">Estas aplicaciones contienen componentes que usan algunos SDK publicitarios. Eso no significa que sean dañinas. Android pide confirmación antes de desinstalar una aplicación.</string>
     <string name="adware_scanning">Escaneando…</string>
-    <string name="adware_empty">¡No se ha encontrado adware!</string>
+    <string name="adware_empty">No se encontraron coincidencias en las aplicaciones visibles para AdAway.</string>
 
     <!--Other-->
 

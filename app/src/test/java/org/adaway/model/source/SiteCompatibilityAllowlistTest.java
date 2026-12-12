@@ -66,54 +66,53 @@ public class SiteCompatibilityAllowlistTest {
     @Test
     public void ensureAllowlistCreatesUserSourceBeforeUserRows() throws Exception {
         String allowlist = compact(readRepoFile(
-                "app/src/main/java/org/adaway/model/source/SiteCompatibilityAllowlist.java"));
+                "app/src/main/kotlin/org/adaway/model/source/SiteCompatibilityAllowlist.kt"));
 
-        assertTrue(allowlist.contains("ensureUserSource(appContext,database);"
-                + "HostListItemDao"));
-        assertTrue(allowlist.contains("database.hostsSourceDao().insert(userSource);"));
-        assertTrue(allowlist.indexOf("ensureUserSource(appContext,database);")
-                < allowlist.indexOf("dao.insert(buildItem(domain));"));
+        assertTrue(allowlist.contains("valsources=database.hostsSourceDao()"));
+        assertTrue(allowlist.contains("sources.insert(userSource)"));
+        int ensure = allowlist.indexOf("ensureUserSource(appContext,database)");
+        int dao = allowlist.indexOf("valdao=database.hostsListItemDao()");
+        assertTrue(ensure >= 0 && ensure < dao && dao < allowlist.indexOf("dao.insert(buildItem(domain))"));
     }
 
     @Test
     public void userSourceCreatedWithUserListCapabilities() throws Exception {
-        String allowlist = readRepoFile(
-                "app/src/main/java/org/adaway/model/source/SiteCompatibilityAllowlist.java");
+        String allowlist = compact(readRepoFile(
+                "app/src/main/kotlin/org/adaway/model/source/SiteCompatibilityAllowlist.kt"));
 
-        assertTrue(allowlist.contains("setId(HostsSource.USER_SOURCE_ID)"));
-        assertTrue(allowlist.contains("setUrl(HostsSource.USER_SOURCE_URL)"));
-        assertTrue(allowlist.contains("setAllowEnabled(true)"));
-        assertTrue(allowlist.contains("setRedirectEnabled(true)"));
+        assertTrue(allowlist.contains("id=HostsSource.USER_SOURCE_ID"));
+        assertTrue(allowlist.contains("url=HostsSource.USER_SOURCE_URL"));
+        assertTrue(allowlist.contains("isAllowEnabled=true"));
+        assertTrue(allowlist.contains("isRedirectEnabled=true"));
     }
 
     @Test
     public void databaseCreationSeedsSiteCompatibilityAllowlist() throws Exception {
         String appDatabase = compact(readRepoFile(
-                "app/src/main/java/org/adaway/db/AppDatabase.java"));
+                "app/src/main/kotlin/org/adaway/db/AppDatabase.kt"));
 
-        assertTrue(appDatabase.contains("WaTgSafetyAllowlist.ensureAllowlistSync(context);"
-                + "SiteCompatibilityAllowlist.ensureAllowlistSync(context);"));
+        assertTrue(appDatabase.contains("WaTgSafetyAllowlist.ensureAllowlistSync(context)"
+                + "SiteCompatibilityAllowlist.ensureAllowlistSync(context)"));
     }
 
     @Test
     public void appStartupBackfillsExistingDatabasesAndRefreshesRuntime() throws Exception {
         String application = compact(readRepoFile(
-                "app/src/main/java/org/adaway/AdAwayApplication.java"));
+                "app/src/main/kotlin/org/adaway/AdAwayApplication.kt"));
 
         assertTrue(application.contains("if(SiteCompatibilityAllowlist."
-                + "ensureAllowlistSync(this)){this.sourceModel.syncHostEntries();}"));
+                + "ensureAllowlistSync(this)){sourceModel.syncHostEntries()}"));
     }
 
     @Test
     public void defaultSubscriptionSeedsSiteCompatibilityBeforeReturning() throws Exception {
         String subscriber = compact(readRepoFile(
-                "app/src/main/java/org/adaway/ui/onboarding/DefaultListsSubscriber.java"));
+                "app/src/main/kotlin/org/adaway/ui/onboarding/DefaultListsSubscriber.kt"));
 
-        assertTrue(subscriber.contains("WaTgSafetyAllowlist.ensureAllowlistSync(applicationContext);"
-                + "SiteCompatibilityAllowlist.ensureAllowlistSync(applicationContext);"));
-        assertTrue(subscriber.contains("hostsSourceDao.insertAll(toInsert);"));
-        assertTrue(subscriber.indexOf("hostsSourceDao.insertAll(toInsert);")
-                < subscriber.indexOf("ensureAllowlists.run();"));
+        assertTrue(subscriber.contains("WaTgSafetyAllowlist.ensureAllowlistSync(applicationContext)"
+                + "SiteCompatibilityAllowlist.ensureAllowlistSync(applicationContext)"));
+        int insert = subscriber.indexOf("hostsSourceDao.insertAll(toInsert)");
+        assertTrue(insert >= 0 && insert < subscriber.indexOf("ensureAllowlists.run()"));
     }
 
     private static String readRepoFile(String relativePath) throws Exception {

@@ -9,7 +9,7 @@ import unittest
 
 
 DAO = Path(__file__).resolve().parents[2] / (
-    "app/src/main/java/org/adaway/db/dao/HostEntryDao.java"
+    "app/src/main/kotlin/org/adaway/db/dao/HostEntryDao.kt"
 )
 
 
@@ -17,16 +17,17 @@ class DaoSql:
     def __init__(self):
         self.source = Path(os.environ.get("ROOT_EXPORT_DAO", DAO)).read_text()
         self.constants = dict(re.findall(
-            r"^    String (\w+)\s*=\s*(.*?);", self.source, re.M | re.S
+            r"^        const val (\w+)\s*=\s*(.*?)(?=\n        \S|\n\n)",
+            self.source, re.M | re.S
         ))
         self.queries = dict((name, expression) for expression, name in re.findall(
-            r"@Query\((.*?)\)\s*\n    [\w<>]+ (\w+)\(", self.source, re.S
+            r"@Query\((.*?)\)\s*\n    fun (\w+)\(", self.source, re.S
         ))
 
     def expand(self, expression, variables=None):
         variables = variables or {}
         result = []
-        # Only Java string literals, identifiers and concatenation are accepted.
+        # Only quoted string literals, identifiers and concatenation are accepted.
         tokens = re.compile(r'\s*("(?:\\.|[^"\\])*"|[A-Za-z_]\w*|\+)')
         position = 0
         while position < len(expression.rstrip()):
@@ -48,24 +49,25 @@ class DaoSql:
 
     def method(self, name):
         return re.search(
-            r"    private void " + name + r"\(.*?\n    }", self.source, re.S
+            r"    private fun " + name + r"\(.*?\n    }", self.source, re.S
         ).group()
 
     def copy_redirects(self, db, user_rules):
         body = self.method("insertRootExportStagedRedirectedRows")
         branches = re.search(
-            r"String sourceWhere = userRules\s*\? (.*?)\s*: (.*?);", body, re.S
+            r"val sourceWhere = if \(userRules\)\s*(.*?)\s+else\s+(.*?)(?=\n        \S)",
+            body, re.S
         )
         variables = {"activeGeneration": 2}
         variables["sourceWhere"] = self.expand(
             branches.group(1 if user_rules else 2), variables
         )
-        expression = re.search(r"db.execSQL\((.*?)\);", body, re.S).group(1)
+        expression = re.search(r"db\.execSQL\((.*?)\)\n", body, re.S).group(1)
         db.execute(self.expand(expression, variables))
 
     def dedupe(self, db):
         for expression in re.findall(
-            r"db.execSQL\((.*?)\);",
+            r"db\.execSQL\((.*?)\)\n",
             self.method("dedupeRootExportRowsByPrecedence"), re.S
         ):
             db.execute(self.expand(expression))
@@ -79,9 +81,6 @@ class RootExportSqlTest(unittest.TestCase):
         self.db.executescript("""
             CREATE TABLE hosts_sources(id INTEGER PRIMARY KEY, enabled INTEGER);
             INSERT INTO hosts_sources VALUES (1, 1), (2, 1), (3, 1), (4, 1);
-            CREATE TABLE hosts_lists(id INTEGER PRIMARY KEY, host TEXT,
-                reverse_host TEXT, kind INTEGER, type INTEGER, redirection TEXT,
-                source_id INTEGER, generation INTEGER, enabled INTEGER);
             CREATE TABLE root_host_entries_stage(id INTEGER PRIMARY KEY, host TEXT,
                 reverse_host TEXT, type INTEGER, redirection TEXT,
                 source_id INTEGER, generation INTEGER);
@@ -89,13 +88,33 @@ class RootExportSqlTest(unittest.TestCase):
                 reverse_host TEXT, kind INTEGER, type INTEGER, redirection TEXT);
             CREATE TABLE root_export_skip_stage_ids(id INTEGER PRIMARY KEY);
         """)
+        # getActiveWinner reads the published generation and requires the Room kind/host index.
+        schema = DAO.parents[7] / "schemas/org.adaway.db.AppDatabase/33.json"
+        for entity in json.loads(schema.read_text())["database"]["entities"]:
+            table = entity["tableName"]
+            if table in ("hosts_lists", "hosts_meta"):
+                for ddl in [entity, *entity["indices"]]:
+                    self.db.execute(ddl["createSql"].replace("${TABLE_NAME}", table))
+        self.db.execute("INSERT INTO hosts_meta(id, active_generation) VALUES (0, 2)")
 
     def stage(self, row_id, host, source=2, generation=2, address=None):
         entry_type = 0 if address is None else 2
         self.db.execute("INSERT INTO root_host_entries_stage VALUES (?, ?, ?, ?, ?, ?, ?)",
                         (row_id, host, host, entry_type, address, source, generation))
-        self.db.execute("INSERT INTO hosts_lists VALUES (?, ?, ?, 0, ?, ?, ?, ?, 1)",
+        self.db.execute("INSERT INTO hosts_lists(id, host, reverse_host, kind, type, redirection, "
+                        "source_id, generation, enabled) VALUES (?, ?, ?, 0, ?, ?, ?, ?, 1)",
                         (row_id, host, host, entry_type, address, source, generation))
+
+    def runtime_redirect(self, host):
+        # resolveRootEntry passes exactly one candidate, the normalized host without parents.
+        host = host.lower()
+        cursor = self.db.cursor()
+        cursor.row_factory = sqlite3.Row
+        winner = cursor.execute(self.sql.query("getActiveWinner"),
+                                {"host": host, "candidates": host}).fetchone()
+        self.assertIsNotNone(winner, host)
+        self.assertEqual((host, 0, 2), (winner["host"], winner["kind"], winner["type"]))
+        return winner["redirection"]
 
     def assert_stage_readers(self, expected):
         for method in ("getAllForRootHostsFileStageMaterialized",
@@ -189,11 +208,11 @@ class RootExportSqlTest(unittest.TestCase):
                 self.sql.copy_redirects(self.db, True)
                 self.sql.dedupe(self.db)
                 expected = {"blocked.example": None}
-                for host in ("priority.example", "same-source.example", "user.example"):
-                    cursor = self.db.execute(self.sql.query("getActiveExactRedirectEntry"),
-                                             {"host": host, "activeGeneration": 2})
-                    row = dict(zip([column[0] for column in cursor.description], cursor.fetchone()))
-                    expected[host] = row["redirection"]
+                for host, address in (("priority.example", "9.9.9.9"),
+                                      ("same-source.example", "1.1.1.1"),
+                                      ("user.example", "8.8.8.8")):
+                    expected[host] = self.runtime_redirect(host)
+                    self.assertEqual(address, expected[host], host)
                 actual = self.db.execute("SELECT host, redirection FROM root_host_entries").fetchall()
                 self.assertEqual(len(expected), len(actual))
                 self.assertEqual(expected, dict(actual))
@@ -222,18 +241,14 @@ class RootExportSqlTest(unittest.TestCase):
                     for i, address in enumerate(addresses):
                         self.stage(i + 1, "tie.example", source=source, address=address)
                     self.stage(3, "tie.example", source=3, address="1.0.0.1")
-                    params = {"activeGeneration": 2, "host": "tie.example"}
-                    runtime = self.db.execute(self.sql.query("getActiveExactRedirectEntry"),
-                                              params).fetchone()[-1]
+                    runtime = self.runtime_redirect("tie.example")
                     self.assertEqual("1.1.1.1", runtime)
                     # ActiveRootHostsCursor keeps the first redirect for a host.
-                    first = self.db.execute(self.sql.query(method), params).fetchone()
-                    self.assertEqual(runtime, first[-1])
+                    first = self.db.execute(self.sql.query(method), {"activeGeneration": 2}).fetchone()
+                    self.assertEqual(("tie.example", 2, runtime), first)
 
     def test_allow_underscore_is_literal_in_runtime_and_root_export(self):
         self.db.executescript("""
-            CREATE TABLE hosts_meta(id INTEGER PRIMARY KEY, active_generation INTEGER);
-            INSERT INTO hosts_meta VALUES (0, 2);
             INSERT INTO hosts_lists(host, type, kind, enabled, source_id, generation) VALUES
                 ('ad_slot.example', 1, 0, 1, 1, 0),
                 ('wild_?.example', 1, 0, 1, 2, 2),

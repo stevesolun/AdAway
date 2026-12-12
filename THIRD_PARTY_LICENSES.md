@@ -13,13 +13,16 @@ removed, rewritten, or permission-cleared. See
 | Component | License | Scope | Packaged in `:app` APK | MIT-edition status |
 | --- | --- | --- | --- | --- |
 | AdAway application code and resources | GPLv3+ | App source and resources | Yes | Blocking until GPL-derived code is removed, rewritten, or permission-cleared. |
-| DNS66 / AdBuster-derived VPN code | GPLv3 | VPN service and DNS proxy source in `app/src/main/java` | Yes | Blocking. The VPN stack must be permission-cleared or replaced for any MIT edition. |
+| DNS66 / AdBuster-derived VPN code | GPLv3 | VPN service and DNS proxy source in `app/src/main/kotlin` | Yes | Blocking. The VPN stack must be permission-cleared or replaced for any MIT edition. |
 | Android Jetpack / AndroidX | Apache-2.0 | Android libraries | Yes | Compatible notice/dependency item. |
 | dnsjava | BSD-3-Clause | DNS protocol library | Yes | Compatible notice/dependency item. |
 | Guava | Apache-2.0 | Utility library | Yes | Compatible notice/dependency item. |
+| [Kotlin standard library](https://github.com/JetBrains/kotlin/blob/master/license/LICENSE.txt) | Apache-2.0 | Kotlin runtime | Yes | Compatible notice/dependency item. |
+| [kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines/blob/master/LICENSE.txt) | Apache-2.0 | Coroutine runtime | Yes | Compatible notice/dependency item. |
+| [Kotlin Symbol Processing (KSP)](https://github.com/google/ksp/blob/main/LICENSE) | Apache-2.0 | Room code generation | No, build tooling only | Build dependency. |
 | libsu | Apache-2.0 | Root access support; `6.0.0` is mirrored under `third_party/maven` from JitPack because CI runners can receive HTTP 403 from the upstream Maven endpoint | Yes | Compatible notice/dependency item. |
 | Material Components for Android | Apache-2.0 | UI component library | Yes | Compatible notice/dependency item. |
-| OkHttp / OkHttp DNS-over-HTTPS | Apache-2.0 | HTTP client and DoH client library | Yes | Compatible notice/dependency item. |
+| OkHttp | Apache-2.0 | HTTP client | Yes | Compatible notice/dependency item. |
 | Okio | Apache-2.0 | I/O dependency pulled by OkHttp | Yes | Compatible notice/dependency item. |
 | Pcap4J | MIT | Packet capture Java API dependency | Yes | Compatible notice/dependency item. |
 | JNA | Apache-2.0 / LGPL-2.1 dual-license | Native access dependency pulled by Pcap4J | Yes | Compatible notice/dependency item. |

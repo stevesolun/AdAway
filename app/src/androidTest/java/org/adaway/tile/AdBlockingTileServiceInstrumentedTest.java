@@ -2,6 +2,7 @@ package org.adaway.tile;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 
@@ -58,19 +59,19 @@ public class AdBlockingTileServiceInstrumentedTest {
     @Test
     public void listeningStopsObservingOriginalModelEvenAfterModelChanges() {
         Context context = ApplicationProvider.getApplicationContext();
-        RecordingAdBlockModel first = new RecordingAdBlockModel(context);
-        RecordingAdBlockModel second = new RecordingAdBlockModel(context);
+        RecordingAdBlockModel first = new RecordingAdBlockModel(context, AdBlockMethod.ROOT);
+        RecordingAdBlockModel second = new RecordingAdBlockModel(context, AdBlockMethod.ROOT);
         java.util.concurrent.atomic.AtomicReference<AdBlockModel> current =
                 new java.util.concurrent.atomic.AtomicReference<>(first);
         SourceOperationCoordinator operations = new SourceOperationCoordinator();
         AdBlockingTileService service = new AdBlockingTileService() {
             @Override
-            AdBlockModel getModel() {
+            protected AdBlockModel getModel() {
                 return current.get();
             }
 
             @Override
-            SourceOperationCoordinator getSourceOperations() {
+            protected SourceOperationCoordinator getSourceOperations() {
                 return operations;
             }
         };
@@ -139,7 +140,9 @@ public class AdBlockingTileServiceInstrumentedTest {
         Context context = ApplicationProvider.getApplicationContext();
         this.application = (AdAwayApplication) context.getApplicationContext();
         this.originalAdBlockModel = this.application.getAdBlockModel();
-        RecordingAdBlockModel recordingAdBlockModel = new RecordingAdBlockModel(context);
+        // The application replaces a mismatched model with the real VPN or root implementation.
+        RecordingAdBlockModel recordingAdBlockModel =
+                new RecordingAdBlockModel(context, this.originalAdBlockModel.getMethod());
         injectAdBlockModel(this.application, recordingAdBlockModel);
 
         String component = tileComponent(context).flattenToShortString();
@@ -153,6 +156,7 @@ public class AdBlockingTileServiceInstrumentedTest {
             long deadline = SystemClock.uptimeMillis() + TILE_CLICK_TIMEOUT_MS;
             while (!recordingAdBlockModel.hasToggle()
                     && SystemClock.uptimeMillis() < deadline) {
+                assertSame(recordingAdBlockModel, this.application.getAdBlockModel());
                 lastClickOutput =
                         executeShellCommand("cmd statusbar click-tile " + component + " 2>&1");
                 assumeCommandAccepted("click-tile", lastClickOutput);
@@ -226,14 +230,16 @@ public class AdBlockingTileServiceInstrumentedTest {
     private static final class RecordingAdBlockModel extends AdBlockModel {
         private final AtomicInteger toggleCount = new AtomicInteger();
         private final CountDownLatch toggleLatch = new CountDownLatch(1);
+        private final AdBlockMethod method;
 
-        private RecordingAdBlockModel(Context context) {
+        private RecordingAdBlockModel(Context context, AdBlockMethod method) {
             super(context);
+            this.method = method;
         }
 
         @Override
         public AdBlockMethod getMethod() {
-            return AdBlockMethod.ROOT;
+            return this.method;
         }
 
         @Override

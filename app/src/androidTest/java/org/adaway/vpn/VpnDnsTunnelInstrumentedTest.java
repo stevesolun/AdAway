@@ -67,7 +67,7 @@ import java.util.concurrent.TimeUnit;
  */
 @RunWith(AndroidJUnit4.class)
 public class VpnDnsTunnelInstrumentedTest {
-    private static final String CANARY_ADDRESS = "203.0.113.42";
+    private static final String CANARY_ADDRESS = "9.9.9.9";
     private static final String HEBREW_SOURCE_URL =
             "https://raw.githubusercontent.com/easylist/EasyListHebrew/master/hosts.txt";
     private static final long LIFECYCLE_TIMEOUT_MS = 20_000L;

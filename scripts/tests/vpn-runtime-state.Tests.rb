@@ -1,18 +1,20 @@
 #!/usr/bin/env ruby
 require 'fileutils'
 require 'open3'
+require_relative 'kotlin_fixture'
 
 REPO = File.expand_path('../..', __dir__)
 JAVA_HOME = ENV.fetch('JAVA_HOME', '/opt/homebrew/opt/openjdk@21')
 BUILD = File.join(REPO, 'build/vpn-runtime-state-test')
-MAIN = 'app/src/main/java/'
+MAIN = 'app/src/main/'
 abort 'Usage: ruby scripts/tests/vpn-runtime-state.Tests.rb' unless ARGV.empty?
 
+cache = ENV.fetch('GRADLE_USER_HOME', File.expand_path('~/.gradle'))
 jars = [
   ['junit/junit/4.13.2', 'junit-4.13.2.jar'],
   ['org.hamcrest/hamcrest-core/1.3', 'hamcrest-core-1.3.jar']
 ].map do |directory, name|
-  Dir[File.expand_path("~/.gradle/caches/modules-2/files-2.1/#{directory}/*/#{name}")].first ||
+  Dir[File.join(cache, "caches/modules-2/files-2.1/#{directory}/*/#{name}")].first ||
     abort("Missing cached #{name}; no dependency downloads are performed.")
 end
 
@@ -25,20 +27,22 @@ write = lambda do |path, content|
 end
 
 production = %w[
-  org/adaway/vpn/VpnServiceControls.java
-  org/adaway/vpn/VpnStatus.java
-  org/adaway/model/vpn/VpnModel.java
-  org/adaway/model/OperationStatus.java
-  org/adaway/model/adblocking/AdBlockModel.java
-  org/adaway/model/adblocking/AdBlockMethod.java
-  org/adaway/model/adblocking/UndefinedBlockModel.java
-  org/adaway/model/error/HostError.java
-  org/adaway/model/error/HostErrorException.java
-  org/adaway/broadcast/Command.java
+  org/adaway/vpn/VpnServiceControls.kt
+  org/adaway/vpn/VpnStatus.kt
+  org/adaway/model/vpn/VpnModel.kt
+  org/adaway/model/OperationStatus.kt
+  org/adaway/model/adblocking/AdBlockModel.kt
+  org/adaway/model/adblocking/AdBlockMethod.kt
+  org/adaway/model/adblocking/UndefinedBlockModel.kt
+  org/adaway/model/error/HostError.kt
+  org/adaway/model/error/HostErrorException.kt
+  org/adaway/broadcast/Command.kt
 ]
-production.each { |path| write.call(path, File.read(File.join(REPO, MAIN, path))) }
 resources = production.flat_map do |path|
-  File.read(File.join(REPO, MAIN, path)).scan(/R\.string\.(\w+)/).flatten
+  language = path.end_with?('.kt') ? 'kotlin' : 'java'
+  source = File.read(File.join(REPO, MAIN, language, path))
+  write.call(path, source)
+  source.scan(/R\.string\.(\w+)/).flatten
 end.uniq
 write.call('org/adaway/R.java', <<~JAVA)
   package org.adaway;
@@ -83,6 +87,10 @@ JAVA
       public Intent() {}
       public Intent(Context context, Class<?> type) {}
       public void putExtra(String key, String value) { extras.put(key, value); }
+      public Intent putExtra(String key, boolean value) {
+        extras.put(key, Boolean.toString(value));
+        return this;
+      }
       public boolean hasExtra(String key) { return extras.containsKey(key); }
       public String getStringExtra(String key) { return extras.get(key); }
     }
@@ -102,6 +110,7 @@ JAVA
       public VpnStatus status = VpnStatus.STOPPED;
       public int statusWrites;
       public boolean consent = true;
+      public boolean refusePreparation;
       public int prepareCalls;
       public int launches;
       public Intent lastLaunch;
@@ -173,6 +182,7 @@ JAVA
     public class VpnService {
       public static Intent prepare(Context context) {
         context.prepareCalls++;
+        if (context.refusePreparation) throw new SecurityException("Policy refused VPN preparation");
         return context.consent ? null : new Intent();
       }
     }
@@ -281,6 +291,7 @@ JAVA
 write.call('org/adaway/model/adblocking/PassiveModeHostTest.java', <<~JAVA)
   package org.adaway.model.adblocking;
   import android.content.Context;
+  import org.adaway.model.OperationStatus;
   import org.adaway.model.root.RootModel;
   import org.junit.Test;
   import static org.junit.Assert.*;
@@ -289,8 +300,32 @@ write.call('org/adaway/model/adblocking/PassiveModeHostTest.java', <<~JAVA)
     @Test public void undefinedRefreshCannotAcknowledgeProtection() throws Exception {
       AdBlockModel model = AdBlockModel.build(new Context(), AdBlockMethod.UNDEFINED);
       assertFalse("No method is using the refreshed rules", model.applyAfterBackgroundRefresh());
+      model.apply();
+      model.revert();
+      model.setRecordingLogs(true);
+      model.clearLogs();
+      assertFalse(model.isRecordingLogs());
+      assertTrue(model.getLogs().isEmpty());
       assertTrue(model.isApplied().published.isEmpty());
       assertTrue(model.getState().published.isEmpty());
+    }
+
+    @Test public void statusCopiesJavaVarargsAndResolvesAgainstTheCurrentContext() {
+      class LocalizedContext extends Context {
+        String locale = "en";
+        @Override public String getString(int key, Object... args) {
+          assertEquals(42, key);
+          assertArrayEquals(new Object[]{"source", 7, null}, args);
+          return locale;
+        }
+      }
+      LocalizedContext context = new LocalizedContext();
+      Object[] args = {"source", 7, null};
+      OperationStatus status = new OperationStatus(42, args);
+      args[0] = "reused";
+      assertEquals("en", status.resolve(context));
+      context.locale = "he";
+      assertEquals("he", status.resolve(context));
     }
 
     @Test public void rootRefreshAppliesOnceBeforeAcknowledgingProtection() throws Exception {
@@ -459,19 +494,54 @@ write.call('org/adaway/model/vpn/VpnApplyConsentHostTest.java', <<~JAVA)
   import org.adaway.R;
   import org.adaway.db.dao.HostEntryDao;
   import org.adaway.db.entity.HostEntry;
+  import org.adaway.model.error.HostError;
   import org.adaway.model.error.HostErrorException;
   import org.adaway.vpn.VpnStatus;
   import org.junit.Test;
+  import static org.adaway.model.error.HostError.DISABLE_VPN_FAIL;
   import static org.adaway.model.error.HostError.ENABLE_VPN_FAIL;
+  import static org.adaway.model.error.HostError.VPN_PERMISSION_REQUIRED;
   import static org.junit.Assert.*;
 
   public class VpnApplyConsentHostTest {
-    private void rejected(VpnModel model) {
+    @Test public void refusedPreparationReportsUnavailableWithoutStartingTheService() {
+      Context context = new Context();
+      context.refusePreparation = true;
+      VpnModel model = new VpnModel(context, new HostEntryDao());
+      assertApplyRejected(model, ENABLE_VPN_FAIL);
+      assertEquals(1, context.prepareCalls);
+      assertEquals(0, context.launches);
+      assertEquals(0, context.heartbeatStarts);
+      assertNull(model.getState().getValue());
+    }
+
+    @Test public void rejectedStopDoesNotReportPausedOrRetireRecovery() throws Exception {
+      for (boolean denied : new boolean[] {true, false}) {
+        Context context = new Context() {
+          @Override public android.content.ComponentName startService(android.content.Intent intent) {
+            if (denied) throw new IllegalStateException("Background start rejected");
+            return null;
+          }
+        };
+        VpnModel model = new VpnModel(context, new HostEntryDao());
+        model.apply();
+        try {
+          model.revert();
+          fail("A refused stop must be visible");
+        } catch (HostErrorException error) {
+          assertEquals(DISABLE_VPN_FAIL, error.getError());
+        }
+        assertEquals(Boolean.TRUE, model.isApplied().getValue());
+        assertEquals(0, context.heartbeatStops);
+      }
+    }
+
+    private void assertApplyRejected(VpnModel model, HostError expected) {
       try {
         model.apply();
         fail("Rejected VPN apply must report an error");
       } catch (HostErrorException error) {
-        assertEquals(ENABLE_VPN_FAIL, error.getError());
+        assertEquals(expected, error.getError());
       }
       assertEquals(Boolean.FALSE, model.isApplied().getValue());
     }
@@ -485,8 +555,8 @@ write.call('org/adaway/model/vpn/VpnApplyConsentHostTest.java', <<~JAVA)
       assertEquals(1, context.launches);
       int states = model.getState().published.size();
       context.consent = false;
-      rejected(model);
-      rejected(model);
+      assertApplyRejected(model, VPN_PERMISSION_REQUIRED);
+      assertApplyRejected(model, VPN_PERMISSION_REQUIRED);
       assertEquals(1, context.launches);
       assertEquals(1, context.heartbeatStarts);
       assertEquals(states, model.getState().published.size());
@@ -508,7 +578,8 @@ write.call('org/adaway/model/vpn/VpnApplyConsentHostTest.java', <<~JAVA)
       VpnModel model = new VpnModel(context, new HostEntryDao());
       assertEquals(Boolean.TRUE, model.isApplied().getValue());
       context.consent = false;
-      rejected(model);
+      assertApplyRejected(model, VPN_PERMISSION_REQUIRED);
+      assertEquals(1, context.prepareCalls);
       assertEquals(0, context.launches);
       assertEquals(0, context.heartbeatStarts);
       assertNull(model.getState().getValue());
@@ -576,7 +647,7 @@ write.call('org/adaway/model/vpn/VpnApplyConsentHostTest.java', <<~JAVA)
         Context context = new Context();
         context.launchAccepted = false; context.throwOnLaunch = throwsException;
         VpnModel model = new VpnModel(context, new HostEntryDao());
-        rejected(model);
+        assertApplyRejected(model, ENABLE_VPN_FAIL);
         assertEquals(1, context.prepareCalls);
         assertEquals(1, context.launches);
         assertEquals(0, context.heartbeatStarts);
@@ -588,7 +659,8 @@ JAVA
 
 classes = File.join(BUILD, 'classes')
 FileUtils.mkdir_p(classes)
-compile = [File.join(JAVA_HOME, 'bin/javac'), '--release', '21', '-cp', jars.join(':'),
+KotlinFixture.compile(REPO, JAVA_HOME, File.join(BUILD, 'src'), classes, jars)
+compile = [File.join(JAVA_HOME, 'bin/javac'), '--release', '21', '-cp', ([classes] + jars).join(':'),
            '-d', classes, *Dir[File.join(BUILD, 'src/**/*.java')]]
 output, status = Open3.capture2e(*compile)
 File.write(File.join(BUILD, 'compile.txt'), output)

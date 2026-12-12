@@ -111,35 +111,6 @@
                     android:orientation="vertical">
 
                     <LinearLayout
-                        android:id="@+id/filterlistsSelectedActionsRow"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/filterlistsSubscribeVisibleButton"
-                            style="@style/Widget.AdAway.Discover.TextButton"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:minHeight="48dp"
-                            android:textSize="12sp"
-                            android:text="@string/filterlists_subscribe_selected" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/filterlistsRemoveVisibleButton"
-                            style="@style/Widget.AdAway.Discover.TextButton"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:minHeight="48dp"
-                            android:textSize="12sp"
-                            android:text="@string/filterlists_unsubscribe_selected" />
-
-                    </LinearLayout>
-
-                    <LinearLayout
                         android:id="@+id/filterlistsAllActionsRow"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -221,6 +192,55 @@
         </LinearLayout>
 
     </LinearLayout>
+
+        </LinearLayout>
+
+        <!-- Keep selection commands reachable while the directory scrolls. -->
+        <LinearLayout
+            android:id="@+id/filterlistsSelectedActionsRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:background="@color/ui_surface"
+            android:paddingHorizontal="8dp"
+            android:visibility="gone">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/filterlistsClearSelection"
+                style="@style/Widget.AdAway.Discover.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:accessibilityLiveRegion="polite"
+                android:minHeight="48dp"
+                android:minWidth="48dp"
+                android:paddingHorizontal="4dp"
+                android:textSize="14sp"
+                app:icon="@android:drawable/ic_menu_close_clear_cancel"
+                app:iconPadding="4dp"
+                app:iconSize="18dp"
+                app:iconTint="@color/ui_text_primary"
+                tools:text="12" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/filterlistsSubscribeVisibleButton"
+                style="@style/Widget.AdAway.Discover.TextButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:minHeight="48dp"
+                android:textSize="12sp"
+                android:text="@string/filterlists_subscribe_selected" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/filterlistsRemoveVisibleButton"
+                style="@style/Widget.AdAway.Discover.TextButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:minHeight="48dp"
+                android:textSize="12sp"
+                android:text="@string/filterlists_unsubscribe_selected" />
 
         </LinearLayout>
     </com.google.android.material.appbar.AppBarLayout>

@@ -13,12 +13,15 @@ import static org.adaway.model.adblocking.AdBlockMethod.VPN;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.os.SystemClock;
+import android.view.InputDevice;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.TextView;
 import android.widget.CompoundButton;
@@ -232,7 +235,7 @@ public class HomeLaunchNavigationStateInstrumentedTest {
                     control.getHeight() >= 48 * activity.getResources().getDisplayMetrics().density);
             assertTrue("Protection control must not overlap the sources card.",
                     control.getBottom() <= activity.findViewById(R.id.sourcesCardView).getTop());
-            assertTrue(control.performClick());
+            control.performClick();
         });
         assertProtectionStatus(scenario, R.string.home_protection_status_active);
         scenario.recreate();
@@ -240,11 +243,56 @@ public class HomeLaunchNavigationStateInstrumentedTest {
         scenario.onActivity(activity -> {
             CompoundButton control = protectionControl(activity);
             assertTrue("Recreation must preserve the actual protection state.", control.isChecked());
-            assertTrue(control.performClick());
+            control.performClick();
         });
         assertProtectionStatus(scenario, R.string.home_protection_status_inactive);
         scenario.onActivity(activity -> assertTrue(
                 "Switch must reflect disabled protection.", !protectionControl(activity).isChecked()));
+    }
+
+    @Test(timeout = 60_000)
+    public void thumbDragsChangeProtectionExactlyOnceInBothDirections() {
+        try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
+            waitForDestination(scenario, R.id.nav_home, "home", HomeFragment.class);
+            dragProtectionSwitch(scenario);
+            assertProtectionStatus(scenario, R.string.home_protection_status_active);
+            scenario.recreate();
+            waitForDestination(scenario, R.id.nav_home, "home", HomeFragment.class);
+            dragProtectionSwitch(scenario);
+            assertProtectionStatus(scenario, R.string.home_protection_status_inactive);
+            assertEquals(1, this.testAdBlockModel.applyCount.get());
+            assertEquals(1, this.testAdBlockModel.revertCount.get());
+        }
+    }
+
+    private static void dragProtectionSwitch(ActivityScenario<HomeActivity> scenario) {
+        int[] coordinates = new int[3];
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        scenario.onActivity(activity -> {
+            CompoundButton control = protectionControl(activity);
+            assertTrue(control.isShown() && control.isEnabled());
+            int[] origin = new int[2];
+            control.getLocationOnScreen(origin);
+            boolean fromRight = control.isChecked() != (control.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
+            coordinates[0] = origin[0] + control.getWidth() * (fromRight ? 3 : 1) / 4;
+            coordinates[1] = origin[0] + control.getWidth() * (fromRight ? 0 : 1);
+            coordinates[2] = origin[1] + control.getHeight() / 2;
+        });
+        long start = SystemClock.uptimeMillis();
+        for (int i = 0; i <= 12; i++) {
+            int action = i == 0 ? MotionEvent.ACTION_DOWN
+                    : i == 12 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_MOVE;
+            float x = coordinates[0] + (coordinates[1] - coordinates[0]) * i / 12f;
+            MotionEvent event = MotionEvent.obtain(start, SystemClock.uptimeMillis(),
+                    action, x, coordinates[2], 0);
+            event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+            try {
+                InstrumentationRegistry.getInstrumentation().sendPointerSync(event);
+            } finally {
+                event.recycle();
+            }
+            SystemClock.sleep(16);
+        }
     }
 
     private static CompoundButton protectionControl(HomeActivity activity) {
@@ -282,6 +330,67 @@ public class HomeLaunchNavigationStateInstrumentedTest {
                 protectionControl(activity).isEnabled()));
         assertEquals("Same-frame taps must not enqueue duplicate operations.",
                 1, this.testAdBlockModel.applyCount.get());
+    }
+
+    @Test(timeout = 60_000)
+    public void lateMetadataCannotReplaceAnUpdateOrBeReattachedByAnotherTap() throws Exception {
+        TestSourceModel sources = installTestSourceModel();
+        this.testAdBlockModel.method = VPN;
+        PreferenceHelper.setAbBlockMethod(this.context, VPN);
+        try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
+            waitForDestination(scenario, R.id.nav_home, "home", HomeFragment.class);
+            scenario.onActivity(activity -> {
+                HomeViewModel model = homeModel(activity);
+                model.checkForSourceUpdates();
+                assertEquals(activity.getString(R.string.status_check),
+                        model.getState().getValue().resolve(activity));
+                model.sync();
+                assertTrue(model.getPending().getValue());
+                assertNull("The previous check must be retired before dispatch returns.",
+                        model.getState().getValue());
+            });
+            waitForProtectionControl(scenario, true);
+            assertEquals(1, this.testAdBlockModel.applyCount.get());
+            scenario.recreate();
+            waitForDestination(scenario, R.id.nav_home, "home", HomeFragment.class);
+            scenario.onActivity(activity -> {
+                HomeViewModel model = homeModel(activity);
+                String updated = activity.getString(R.string.status_vpn_configuration_updated);
+                assertEquals(updated, model.getState().getValue().resolve(activity));
+
+                // The shared checker is still running, so another tap cannot start a new check.
+                model.checkForSourceUpdates();
+                sources.metadata.setValue(R.string.error_update_in_progress_message);
+                assertEquals(updated, model.getState().getValue().resolve(activity));
+
+                model.checkForSourceUpdates();
+                sources.metadata.setValue(R.string.status_no_update_found);
+                assertEquals(activity.getString(R.string.status_no_update_found),
+                        model.getState().getValue().resolve(activity));
+            });
+        }
+    }
+
+    @Test(timeout = 60_000)
+    public void externalOperationRetiresHomeCheckBeforeItsLateResult() throws Exception {
+        TestSourceModel sources = installTestSourceModel();
+        this.testAdBlockModel.method = VPN;
+        PreferenceHelper.setAbBlockMethod(this.context, VPN);
+        try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
+            waitForDestination(scenario, R.id.nav_home, "home", HomeFragment.class);
+            scenario.onActivity(activity -> {
+                homeModel(activity).checkForSourceUpdates();
+                assertEquals(Integer.valueOf(R.string.status_check), sources.metadata.getValue());
+            });
+            try (SourceOperationCoordinator.Lease ignored = this.application.getSourceOperations().acquire()) {
+                waitForProtectionControl(scenario, false);
+            }
+            waitForProtectionControl(scenario, true);
+            scenario.onActivity(activity -> {
+                sources.metadata.setValue(R.string.error_update_in_progress_message);
+                assertNull(homeModel(activity).getState().getValue());
+            });
+        }
     }
 
     @Test(timeout = 60_000)
@@ -541,12 +650,25 @@ public class HomeLaunchNavigationStateInstrumentedTest {
     private static final class TestSourceModel extends SourceModel {
         private final AppDatabase database;
         private final AtomicInteger retrievalCount = new AtomicInteger();
+        private final MutableLiveData<Integer> metadata = new MutableLiveData<>();
         private final MutableLiveData<FilterOperationState> operationState =
                 new MutableLiveData<>(FilterOperationState.idle());
 
         private TestSourceModel(Context context) {
             super(context);
             this.database = AppDatabase.getInstance(context);
+        }
+
+        @Override
+        public LiveData<Integer> getMetadataCheckMessage() {
+            return this.metadata;
+        }
+
+        @Override
+        public void checkForSourceUpdates() {
+            if (!Integer.valueOf(R.string.status_check).equals(this.metadata.getValue())) {
+                this.metadata.setValue(R.string.status_check);
+            }
         }
 
         @Override
@@ -700,6 +822,7 @@ public class HomeLaunchNavigationStateInstrumentedTest {
             }
             if (this.failApply) throw new HostErrorException(HostError.COPY_FAIL);
             this.applied.postValue(true);
+            if (this.method == VPN) setState(R.string.status_vpn_configuration_updated);
         }
 
         @Override

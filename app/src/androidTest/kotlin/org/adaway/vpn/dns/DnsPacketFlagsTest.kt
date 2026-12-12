@@ -30,7 +30,7 @@ class DnsPacketFlagsTest {
                 }
                 for (reply in listOf(
                     DnsPacketProxy.createBlockedResponse(query),
-                    DnsPacketProxy.createRedirectResponse(query, "192.0.2.9"),
+                    DnsPacketProxy.createRedirectResponse(query, "9.9.9.9"),
                 )) {
                     val header = Message(reply.toWire()).header
                     assertTrue(header.getFlag(Flags.QR.toInt()))

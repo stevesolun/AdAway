@@ -121,7 +121,8 @@ public class PrefsLiveConfigurationInstrumentedTest {
                 assertEquals("Enabling must issue exactly one restart.",
                         launchesBeforeEnable + 1, launchesAfterEnable);
                 assertTrue(lifecycle.starts.get() > starts);
-                assertTrue(lifecycle.watchdogInitializations.get() > initializations);
+                assertTrue("The replacement worker must initialize its watchdog configuration.",
+                        lifecycle.watchdogInitializations.get() > initializations);
                 assertTrue(snapshot.preferences.getBoolean(key, false));
                 if (monitor) {
                     // The actual new worker initialized its watchdog without the disabled branch.
@@ -301,8 +302,12 @@ public class PrefsLiveConfigurationInstrumentedTest {
             if (message.startsWith("Attempting to launch service intent")) launches.incrementAndGet();
             if (message.startsWith("Starting VPN thread")) starts.incrementAndGet();
             if (message.startsWith("Destroying VPN service")) destructions.incrementAndGet();
-            if (message.equals("initialize: Initializing watchdog")) watchdogInitializations.incrementAndGet();
-            if (message.equals("initialize: Disabled.")) disabledWatchdogs.incrementAndGet();
+            if (message.equals("VPN watchdog initialized: enabled=false")) {
+                disabledWatchdogs.incrementAndGet();
+                watchdogInitializations.incrementAndGet();
+            } else if (message.equals("VPN watchdog initialized: enabled=true")) {
+                watchdogInitializations.incrementAndGet();
+            }
         }
     }
 }

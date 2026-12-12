@@ -90,6 +90,7 @@ public class DiscoverLabelLayoutInstrumentedTest {
 
             DiscoverFilterListsFragment fragment = new ContextOnlyDirectory(context);
             // This geometry fixture binds without attaching the fragment or calling onCreate.
+            setField(fragment, "tab", new DiscoverFilterListsFragment.TabSelection());
             setField(fragment, "selectedListIds", new HashSet<Integer>());
             List<ListSummary> filtered = field(fragment, "filtered");
             filtered.add(new ListSummary(LIST_ID, NAME, "Fixture row with real adapter content",

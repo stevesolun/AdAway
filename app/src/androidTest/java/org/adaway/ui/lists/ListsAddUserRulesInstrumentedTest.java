@@ -24,8 +24,10 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 import androidx.annotation.NonNull;
@@ -121,12 +123,15 @@ public class ListsAddUserRulesInstrumentedTest {
             recreateResumedListsActivity();
             addRule(BLOCKED_HOSTS_TAB, R.string.list_add_dialog_black, BLOCKED_HOST);
             waitForUserRule(BLOCKED, BLOCKED_HOST, null);
+            assertPagerAboveApply();
             addRule(ALLOWED_HOSTS_TAB, R.string.list_add_dialog_white, ALLOWED_HOST);
             waitForUserRule(ALLOWED, ALLOWED_HOST, null);
+            assertPagerAboveApply();
             recreateResumedListsActivity();
             addRule(REDIRECTED_HOSTS_TAB, R.string.list_add_dialog_redirect,
                     REDIRECTED_HOST, REDIRECT_IP);
             waitForUserRule(REDIRECTED, REDIRECTED_HOST, REDIRECT_IP);
+            assertPagerAboveApply();
         } finally {
             // Remove the animated UI before ActivityScenario.close() waits for idleness.
             finishResumedActivities();
@@ -171,12 +176,14 @@ public class ListsAddUserRulesInstrumentedTest {
                 R.string.list_add_dialog_black,
                 BLOCKED_HOST);
         waitForUserRule(BLOCKED, BLOCKED_HOST, null);
+        assertPagerAboveApply();
 
         addRule(
                 ALLOWED_HOSTS_TAB,
                 R.string.list_add_dialog_white,
                 ALLOWED_HOST);
         waitForUserRule(ALLOWED, ALLOWED_HOST, null);
+        assertPagerAboveApply();
 
         addRule(
                 REDIRECTED_HOSTS_TAB,
@@ -184,6 +191,26 @@ public class ListsAddUserRulesInstrumentedTest {
                 REDIRECTED_HOST,
                 REDIRECT_IP);
         waitForUserRule(REDIRECTED, REDIRECTED_HOST, REDIRECT_IP);
+        assertPagerAboveApply();
+    }
+
+    private static void assertPagerAboveApply() {
+        long deadline = SystemClock.uptimeMillis() + TIMEOUT_MS;
+        boolean[] clear = {false};
+        while (SystemClock.uptimeMillis() < deadline) {
+            runOnResumedListsActivity(activity -> {
+                ViewPager2 pager = activity.findViewById(R.id.lists_view_pager);
+                View message = activity.findViewById(com.google.android.material.R.id.snackbar_text);
+                Rect list = new Rect();
+                Rect bar = new Rect();
+                clear[0] = message != null && message.getGlobalVisibleRect(bar)
+                        && pager.getChildAt(0).getGlobalVisibleRect(list)
+                        && pager.getPaddingBottom() > 0 && list.bottom <= bar.top;
+            });
+            if (clear[0]) return;
+            SystemClock.sleep(50);
+        }
+        throw new AssertionError("Rules viewport overlaps the pending Apply action");
     }
 
     private void addRule(

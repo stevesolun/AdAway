@@ -5,7 +5,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
-import org.junit.Ignore;
+import org.junit.Assume;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
@@ -63,7 +63,7 @@ public class GitHostsSourceTest {
     }
 
     /**
-     * Check the source is well detected as git hasted.
+     * Check the Git hosting strategy for each supported provider.
      */
     @Test
     public void testIsHostedOnGit() {
@@ -77,9 +77,10 @@ public class GitHostsSourceTest {
      * Check to retrieve the last update date.
      * Requires a network connection to the source.
      */
-    @Ignore("Requires live GitHub API access")
     @Test
     public void testLastUpdateFetch() {
+        Assume.assumeTrue("Live provider APIs require ADAWAY_LIVE_GIT_TESTS=true",
+                "true".equals(System.getenv("ADAWAY_LIVE_GIT_TESTS")));
         try {
             GitHostsSource source = GitHostsSource.getSource(this.url);
             assertTrue(

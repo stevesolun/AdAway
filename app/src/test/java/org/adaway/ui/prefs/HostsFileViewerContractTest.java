@@ -17,15 +17,15 @@ import javax.xml.parsers.DocumentBuilderFactory;
 
 /** Source-contract checks, not proof of Android lifecycle or rendering behavior. */
 public class HostsFileViewerContractTest {
-    private static final String PREFS = "app/src/main/java/org/adaway/ui/prefs/";
+    private static final String PREFS = "app/src/main/kotlin/org/adaway/ui/prefs/";
 
     @Test
     public void openHostsUsesOnlyInternalViewerWithoutFileUriOrRemount() throws Exception {
-        String source = read(PREFS + "PrefsRootFragment.java");
-        String open = source.substring(source.indexOf("private boolean openHostsFile("),
-                source.indexOf("private void bindRedirection("));
-        assertTrue(open.contains("new HostsFileViewerDialog().showNow("));
-        assertTrue(open.contains("!manager.isStateSaved()"));
+        String source = read(PREFS + "PrefsRootFragment.kt");
+        String open = source.substring(source.indexOf("private fun openHostsFile("),
+                source.indexOf("private fun bindRedirection("));
+        assertTrue(open.contains("HostsFileViewerDialog().showNow("));
+        assertTrue(open.contains("!manager.isStateSaved"));
         assertTrue(open.contains("manager.findFragmentByTag(HostsFileViewerDialog.TAG) == null"));
         assertFalse(open.contains("Intent"));
         assertFalse(open.contains("startActivity"));
@@ -38,28 +38,30 @@ public class HostsFileViewerContractTest {
 
     @Test
     public void viewerHasNoExternalUriGrantOrSystemWritePath() throws Exception {
-        String source = read(PREFS + "HostsFileViewerDialog.java");
-        assertTrue(source.contains("new File(ANDROID_SYSTEM_ETC_HOSTS)"));
-        assertTrue(source.contains("HostsFileSnapshot.read(new FileInputStream(hosts))"));
+        String source = read(PREFS + "HostsFileViewerDialog.kt");
+        assertTrue(source.contains("File(ANDROID_SYSTEM_ETC_HOSTS)"));
+        assertTrue(source.contains("HostsFileSnapshot.read(FileInputStream(hosts))"));
         for (String forbidden : new String[]{"Intent", "Uri", "FileProvider", "Shell.",
-                "remount", "OutputStream", "GRANT_", "getArguments()"}) {
+                "remount", "OutputStream", "GRANT_", "getArguments()", "arguments"}) {
             assertFalse(forbidden, source.contains(forbidden));
         }
     }
 
     @Test
     public void loadingErrorsAndStaleDeliveryAreExplicitlyGuarded() throws Exception {
-        String source = read(PREFS + "HostsFileViewerDialog.java");
-        assertTrue(source.contains("executors.diskIO().execute(mLoadTask)"));
-        assertTrue(source.contains("executors.mainThread().execute("));
-        assertTrue(source.contains("catch (IOException | SecurityException exception)"));
-        assertTrue(source.contains("catch (RejectedExecutionException exception)"));
-        assertTrue(source.contains("generation != mGeneration || mContent == null"));
-        assertTrue(source.contains("mStatus.setText(R.string.hosts_viewer_error)"));
-        String stopped = source.substring(source.indexOf("public void onStop()"),
-                source.indexOf("public void onDestroyView()"));
+        String source = read(PREFS + "HostsFileViewerDialog.kt");
+        assertTrue(source.contains("mLoadTask = task"));
+        assertTrue(source.contains("executors.diskIO().execute(task)"));
+        assertTrue(source.contains("executors.mainThread().execute { showSnapshot("));
+        assertTrue(source.contains("catch (exception: IOException)"));
+        assertTrue(source.contains("catch (exception: SecurityException)"));
+        assertTrue(source.contains("catch (exception: RejectedExecutionException)"));
+        assertTrue(source.contains("generation != mGeneration || mContent == null || dialog == null"));
+        assertTrue(source.contains("mStatus?.setText(R.string.hosts_viewer_error)"));
+        String stopped = source.substring(source.indexOf("override fun onStop()"),
+                source.indexOf("override fun onDestroyView()"));
         assertTrue(stopped.contains("++mGeneration"));
-        assertTrue(stopped.contains("mLoadTask.cancel(true)"));
+        assertTrue(stopped.contains("mLoadTask?.cancel(true)"));
         assertTrue(source.contains("mContent = null"));
     }
 

@@ -16,7 +16,7 @@ import static org.junit.Assert.*;
  *
  * These tests cover:
  * - DomainCheckResult value-holder correctness
- * - DomainCheckerViewModel.checkDomain() URL-stripping logic (pure Java, no Android deps)
+ * - DomainCheckerViewModel.checkDomain() URL-stripping logic (no Android deps)
  * - Advice string generation logic
  * - Edge-case inputs (null, empty, URL with protocol and path)
  */
@@ -164,15 +164,21 @@ public class DomainCheckerTest {
 
     @Test
     public void adwarePackageScanDoesNotBlockDomainCheckerDiskQueries() throws Exception {
-        String appExecutors = readRepoFile("app/src/main/java/org/adaway/util/AppExecutors.java");
+        String appExecutors = readRepoFile("app/src/main/kotlin/org/adaway/util/AppExecutors.kt");
         String adwareLiveData = readRepoFile(
-                "app/src/main/java/org/adaway/ui/adware/AdwareLiveData.java");
+                "app/src/main/kotlin/org/adaway/ui/adware/AdwareLiveData.kt");
 
         assertTrue("AppExecutors must expose a separate package scan executor.",
-                appExecutors.contains("packageScanIO()"));
+                appExecutors.contains("fun packageScanIO(): Executor = packageScanIO")
+                        && appExecutors.contains("packageScanIO = Executors.newSingleThreadExecutor("));
         assertTrue("Adware package scans must not run on the single DB disk executor.",
-                adwareLiveData.contains("this(context, AppExecutors.getInstance().packageScanIO()")
-                        && adwareLiveData.contains("this.scanExecutor.execute("));
+                adwareLiveData.contains("constructor(context: Context) : this(\n"
+                        + "        context,\n"
+                        + "        AppExecutors.getInstance().packageScanIO(),\n"
+                        + "        AppExecutors.getInstance().mainThread(),")
+                        && adwareLiveData.contains("scanExecutor.execute {\n"
+                        + "                val scan = try {\n"
+                        + "                    loadData()"));
         assertFalse("Adware package scans must not starve domain checker DB lookups.",
                 adwareLiveData.contains("AppExecutors.getInstance().diskIO()"));
     }

@@ -33,7 +33,7 @@ public class PrefsUpdateNotificationPermissionContractTest {
     public void notificationSettingsRowOpensAppNotificationSettingsWithoutPermissionMutation()
             throws Exception {
         String source = readRepoFile(
-                "app/src/main/java/org/adaway/ui/prefs/PrefsUpdateFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/prefs/PrefsUpdateFragment.kt");
         String preferences = readRepoFile("app/src/main/res/xml/preferences_update.xml");
         String strings = readRepoFile("app/src/main/res/values/strings_prefs_update.xml");
 
@@ -44,8 +44,8 @@ public class PrefsUpdateNotificationPermissionContractTest {
         assertTrue("Notification row summary must tell users to enable notifications.",
                 strings.contains("Tap to enable them"));
         assertTrue("Notification row must open Android app notification settings.",
-                source.contains("new Intent(ACTION_APP_NOTIFICATION_SETTINGS)") &&
-                        source.contains(".putExtra(EXTRA_APP_PACKAGE, context.getPackageName())"));
+                source.contains("Intent(ACTION_APP_NOTIFICATION_SETTINGS)") &&
+                        source.contains(".putExtra(EXTRA_APP_PACKAGE, context.packageName)"));
         assertTrue("Notification row must not mutate POST_NOTIFICATIONS during instrumentation.",
                 !source.contains("requestPermissions(") &&
                         !source.contains("revokeRuntimePermission") &&

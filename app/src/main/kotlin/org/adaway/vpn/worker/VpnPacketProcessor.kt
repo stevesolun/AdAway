@@ -17,7 +17,7 @@ import java.util.Queue
 internal class VpnPacketProcessor(
     private val deviceWrites: Queue<ByteArray>,
     private val dnsHandler: DnsHandler,
-    private val packetMonitor: PacketMonitor,
+    private val packetMonitor: PacketMonitor? = null,
 ) {
     fun hasDeviceWrites(): Boolean = deviceWrites.isNotEmpty()
 
@@ -40,7 +40,7 @@ internal class VpnPacketProcessor(
         if (length > 0) {
             // The worker reuses the buffer on the next read.
             val data = packet.copyOf(length)
-            packetMonitor.handlePacket(data)
+            packetMonitor?.handlePacket(data)
             dnsHandler.handleDnsRequest(data)
         }
         return length

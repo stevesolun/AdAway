@@ -5,11 +5,14 @@ import static org.adaway.db.entity.RuleKind.EXACT;
 import static org.adaway.model.adblocking.AdBlockMethod.VPN;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
@@ -25,6 +28,7 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry;
 import androidx.test.runner.lifecycle.Stage;
 
 import org.adaway.AdAwayApplication;
+import org.adaway.R;
 import org.adaway.db.AppDatabase;
 import org.adaway.db.dao.HostEntryDao;
 import org.adaway.db.dao.HostListItemDao;
@@ -35,9 +39,9 @@ import org.adaway.db.entity.HostsSource;
 import org.adaway.helper.PreferenceHelper;
 import org.adaway.model.adblocking.AdBlockModel;
 import org.adaway.model.vpn.VpnModel;
-import org.adaway.testing.InstrumentedTestState;
 import org.adaway.ui.log.LogActivity;
 import org.adaway.util.AppExecutors;
+import org.adaway.util.Constants;
 import org.adaway.vpn.dns.DnsPacketProxy;
 import org.adaway.vpn.dns.DnsPacketTestFixtures;
 import org.junit.After;
@@ -51,6 +55,7 @@ import java.io.ByteArrayOutputStream;
 import java.net.DatagramPacket;
 import java.net.InetAddress;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
@@ -61,10 +66,11 @@ import java.util.function.Consumer;
 @RunWith(AndroidJUnit4.class)
 public class VpnPacketProcessorRuntimeTruthTest {
     private static final int TIMEOUT_MS = 10_000;
-    private static final int TEST_SOURCE_ID = 979797;
-    private static final String LOG_HOST = "vpn-packet-log-runtime-ci.invalid";
+    private final String logHost = "vpn-packet-" + System.nanoTime() + ".invalid";
+    private final String sourceUrl = "https://example.invalid/" + logHost + ".txt";
+    private int testSourceId;
 
-    private Context context;
+    private SharedPreferences.Editor restore;
     private AdAwayApplication application;
     private AppDatabase database;
     private HostListItemDao hostListItemDao;
@@ -73,41 +79,40 @@ public class VpnPacketProcessorRuntimeTruthTest {
 
     @Before
     public void setUp() {
-        context = ApplicationProvider.getApplicationContext();
-        InstrumentedTestState.resetForPassiveRootUi(
-                context,
-                "set up VPN packet processor runtime truth");
+        Context context = ApplicationProvider.getApplicationContext();
         waitForDiskIoIdle();
         application = (AdAwayApplication) context.getApplicationContext();
+        SharedPreferences prefs = context.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE);
+        String method = context.getString(R.string.pref_ad_block_method_key);
+        restore = prefs.edit().remove(method);
+        if (prefs.contains(method)) restore.putInt(method, prefs.getInt(method, 0));
         PreferenceHelper.setAbBlockMethod(context, VPN);
         database = AppDatabase.getInstance(application);
         hostListItemDao = database.hostsListItemDao();
         hostEntryDao = database.hostEntryDao();
         hostsSourceDao = database.hostsSourceDao();
-        cleanup();
         insertSource();
         insertBlockedHost();
-        hostsSourceDao.updateActiveRuleStats(TEST_SOURCE_ID);
+        hostsSourceDao.updateActiveRuleStats(testSourceId);
         hostEntryDao.sync();
         application.invalidateVpnRulesCache();
     }
 
     @After
     public void tearDown() {
-        finishResumedActivities();
-        if (application != null) {
-            AdBlockModel model = application.getAdBlockModel();
-            model.setRecordingLogs(false);
-            model.clearLogs();
-        }
-        cleanup();
-        if (hostEntryDao != null) {
-            hostEntryDao.sync();
-        }
-        if (context != null) {
-            InstrumentedTestState.resetForPassiveRootUi(
-                    context,
-                    "tear down VPN packet processor runtime truth");
+        try {
+            if (testSourceId != 0) {
+                // The source foreign key cascades only to rows owned by this fixture.
+                database.runInTransaction(() -> {
+                    hostsSourceDao.getById(testSourceId)
+                            .filter(source -> sourceUrl.equals(source.getUrl()))
+                            .ifPresent(hostsSourceDao::delete);
+                });
+                hostEntryDao.sync();
+                application.invalidateVpnRulesCache();
+            }
+        } finally {
+            if (restore != null) assertTrue("Could not restore blocking method", restore.commit());
         }
     }
 
@@ -117,8 +122,7 @@ public class VpnPacketProcessorRuntimeTruthTest {
         AdBlockModel model = application.getAdBlockModel();
         assertTrue("Expected VPN model after selecting VPN mode.", model instanceof VpnModel);
         assertFixtureHostIsBlocked();
-        model.clearLogs();
-        model.setRecordingLogs(true);
+        assumeTrue("Requires an unused VPN log", !model.isRecordingLogs() && model.getLogs().isEmpty());
 
         Queue<byte[]> deviceWrites = new ConcurrentLinkedQueue<>();
         RecordingEventLoop eventLoop = new RecordingEventLoop();
@@ -132,69 +136,64 @@ public class VpnPacketProcessorRuntimeTruthTest {
                 packetMonitor);
         eventLoop.attachProcessor(processor);
         proxy.initialize(application);
-        byte[] dnsQuery = DnsPacketTestFixtures.buildIpv4DnsQueryPacket(LOG_HOST);
+        byte[] dnsQuery = DnsPacketTestFixtures.buildIpv4DnsQueryPacket(logHost);
 
-        int length = processor.readPacketFromDevice(
-                new ByteArrayInputStream(dnsQuery),
-                new byte[dnsQuery.length + 32]);
+        try {
+            model.setRecordingLogs(true);
+            int length = processor.readPacketFromDevice(
+                    new ByteArrayInputStream(dnsQuery),
+                    new byte[dnsQuery.length + 32]);
+            model.setRecordingLogs(false);
+            assertEquals(dnsQuery.length, length);
+            assertArrayEquals(dnsQuery, packetMonitor.packetData);
+            assertEquals(0, eventLoop.forwardedPackets);
+            assertNotNull("Blocked DNS query should queue a response to the device.",
+                    eventLoop.devicePacketData);
+            assertTrue("Blocked DNS response should be available through VpnPacketProcessor.",
+                    processor.hasDeviceWrites());
+            ByteArrayOutputStream tunnelOutput = new ByteArrayOutputStream();
+            processor.writeToDevice(tunnelOutput);
+            assertArrayEquals(eventLoop.devicePacketData, tunnelOutput.toByteArray());
+            assertTrue("VPN model must record the host observed by the packet/proxy boundary.",
+                    model.getLogs().contains(logHost));
 
-        model.setRecordingLogs(false);
-        assertEquals(dnsQuery.length, length);
-        assertArrayEquals(dnsQuery, packetMonitor.packetData);
-        assertEquals(0, eventLoop.forwardedPackets);
-        assertNotNull("Blocked DNS query should queue a response to the device.",
-                eventLoop.devicePacketData);
-        assertTrue("Blocked DNS response should be available through VpnPacketProcessor.",
-                processor.hasDeviceWrites());
-        ByteArrayOutputStream tunnelOutput = new ByteArrayOutputStream();
-        processor.writeToDevice(tunnelOutput);
-        assertArrayEquals(eventLoop.devicePacketData, tunnelOutput.toByteArray());
-        assertTrue("VPN model must record the host observed by the packet/proxy boundary.",
-                model.getLogs().contains(LOG_HOST));
-
-        try (ActivityScenario<LogActivity> scenario = ActivityScenario.launch(LogActivity.class)) {
-            LogActivity activity = waitForActivity(LogActivity.class);
-            waitForVisibleText(activity, LOG_HOST);
+            try (ActivityScenario<LogActivity> scenario = ActivityScenario.launch(LogActivity.class)) {
+                LogActivity activity = waitForActivity(LogActivity.class);
+                waitForVisibleText(activity, logHost);
+            }
+        } finally {
+            model.setRecordingLogs(false);
+            if (model.getLogs().equals(Collections.singletonList(logHost))) model.clearLogs();
         }
     }
 
     private void assertFixtureHostIsBlocked() {
-        HostEntry entry = hostEntryDao.resolveEntry(LOG_HOST);
+        HostEntry entry = hostEntryDao.resolveEntry(logHost);
         assertEquals("Fixture host must be blocked before exercising the packet bridge.",
                 BLOCKED, entry.getType());
     }
 
     private void insertSource() {
         HostsSource source = new HostsSource();
-        source.setId(TEST_SOURCE_ID);
         source.setLabel("VPN packet processor runtime truth test");
-        source.setUrl("https://example.invalid/vpn-packet-runtime-truth.txt");
+        source.setUrl(sourceUrl);
         source.setEnabled(true);
-        hostsSourceDao.insert(source);
+        testSourceId = database.runInTransaction(() -> {
+            assertFalse("Fixture URL already exists", hostsSourceDao.getByUrl(sourceUrl).isPresent());
+            hostsSourceDao.insert(source);
+            return hostsSourceDao.getByUrl(sourceUrl).get().getId();
+        });
     }
 
     private void insertBlockedHost() {
         HostListItem item = new HostListItem();
-        item.setHost(LOG_HOST);
+        item.setHost(logHost);
         item.setType(BLOCKED);
         item.setKind(EXACT);
         item.setEnabled(true);
-        item.setSourceId(TEST_SOURCE_ID);
+        item.setSourceId(testSourceId);
         item.setGeneration(hostEntryDao.getActiveGeneration());
         hostListItemDao.insert(item);
-    }
-
-    private void cleanup() {
-        if (database == null) {
-            return;
-        }
-        database.getOpenHelper().getWritableDatabase().execSQL(
-                "DELETE FROM hosts_lists WHERE host = ?",
-                new Object[]{LOG_HOST});
-        hostListItemDao.clearSourceHosts(TEST_SOURCE_ID);
-        hostsSourceDao.getById(TEST_SOURCE_ID).ifPresent(hostsSourceDao::delete);
-        hostEntryDao.invalidateMaterializedRuntimeCaches();
-        application.invalidateVpnRulesCache();
     }
 
     private static <T extends Activity> T waitForActivity(@NonNull Class<T> activityClass) {
@@ -249,15 +248,6 @@ public class VpnPacketProcessorRuntimeTruthTest {
             }
         }
         return false;
-    }
-
-    private static void finishResumedActivities() {
-        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
-            for (Activity activity : ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED)) {
-                activity.finish();
-            }
-        });
     }
 
     private static void waitForDiskIoIdle() {

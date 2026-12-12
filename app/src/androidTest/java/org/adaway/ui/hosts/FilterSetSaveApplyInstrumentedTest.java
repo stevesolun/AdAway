@@ -654,7 +654,8 @@ public class FilterSetSaveApplyInstrumentedTest {
                             context.getString(R.string.filter_category_custom)),
                             master.getContentDescription().toString());
                     assertTrue(master.isShown() && master.isEnabled() && !master.isChecked());
-                    assertTrue(master.performClick());
+                    master.performClick();
+                    assertTrue("The category switch must reflect the queued change", master.isChecked());
                 });
                 clickToolbarAction(activity, R.id.action_hosts_save_filter_set);
                 setEditableAccessibilityText(SAVED_SET_NAME);

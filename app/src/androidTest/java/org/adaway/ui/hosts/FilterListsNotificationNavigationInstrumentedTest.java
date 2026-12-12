@@ -753,7 +753,7 @@ public class FilterListsNotificationNavigationInstrumentedTest {
 
     private final class Fixture implements Dependencies, DirectoryClient {
         @Override public SubscribeAllRecorder createRecorder(Context c) {
-            return SubscribeAllRecorder.create(AppDatabase.getInstance(c).hostsSourceDao());
+            return SubscribeAllRecorder.create(AppDatabase.getInstance(c));
         }
         @Override public DirectoryClient createDirectoryClient(Context c) { return this; }
         @Override public SharedPreferences getCachePreferences(Context c) {

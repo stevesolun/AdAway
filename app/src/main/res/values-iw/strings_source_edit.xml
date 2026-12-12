@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <resources>
     <string name="source_edit_title">עריכת מקור</string>
+    <string name="source_edit_duplicate_url">כבר קיים מינוי לכתובת הזו.</string>
+    <string name="source_edit_save_failed">לא ניתן לשמור את המקור. יש לפתוח אותו מחדש ולנסות שוב.</string>
+    <string name="source_edit_sync_failed">השינויים נשמרו. לא ניתן היה לרענן את כללי הסינון.</string>
+    <string name="source_edit_delete_confirm_title">להסיר את המקור?</string>
+    <string name="source_edit_delete_confirm_message">להסיר את ״%1$s״ ואת הכללים שהורדו ממנו?</string>
+    <string name="source_edit_delete_confirm_action">הסרה</string>
     <string name="source_edit_add_title">הוספת מקור</string>
     <string name="source_edit_file_grant_denied">לא ניתן לשמור את הרשאת הגישה לקובץ. אפשר לבחור אותו שוב או לבחור קובץ אחר.</string>
     <string name="source_edit_missing">המסנן הזה כבר לא נמצא ברשימת המקורות שלך.</string>

@@ -109,8 +109,11 @@ public class DiscoverUnsupportedReviewInstrumentedTest {
             clickRowByName(scenario, UNSUPPORTED_NAME);
 
             waitForAccessibilityText("bulk subscribe skips it by default");
-            waitForAccessibilityText("Domain extraction only");
-            waitForAccessibilityText("Exceptions, redirects, path/options rules");
+            waitForAccessibilityText(context.getString(R.string.source_status_domains_only));
+            String detail = context.getString(R.string.filter_support_domains);
+            assertTrue(detail.contains("exceptions, redirects, URL paths, browser options"));
+            assertTrue(detail.contains("cosmetic rules, scriptlets"));
+            waitForAccessibilityText(detail);
             waitForAccessibilityText(DETAILS_URL);
             clickAccessibilityText("Add manually");
 

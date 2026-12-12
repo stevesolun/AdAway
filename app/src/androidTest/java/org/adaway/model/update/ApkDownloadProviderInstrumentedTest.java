@@ -107,13 +107,13 @@ public class ApkDownloadProviderInstrumentedTest {
         }
 
         @Override
-        boolean isVerifiedApk(Context context, Uri uri) {
+        protected boolean isVerifiedApk(Context context, Uri uri) {
             verificationAttempts.incrementAndGet();
             return super.isVerifiedApk(context, uri);
         }
 
         @Override
-        void installApk(Context context, Uri uri) {
+        protected void installApk(Context context, Uri uri) {
             // Do not open an installer if a regression wrongly authorizes these test bytes.
             installAttempts.incrementAndGet();
         }

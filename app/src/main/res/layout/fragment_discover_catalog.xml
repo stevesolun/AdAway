@@ -9,7 +9,7 @@
         android:id="@+id/appBarLayout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#061B3A"
+        android:background="@color/ui_bg"
         app:elevation="0dp">
 
         <!-- Search Bar -->
@@ -22,7 +22,7 @@
             android:layout_marginEnd="16dp"
             android:layout_marginTop="8dp"
             android:layout_marginBottom="8dp"
-            app:boxBackgroundColor="#061B3A"
+            app:boxBackgroundColor="@color/ui_bg"
             app:boxStrokeColor="@color/ui_glass_stroke"
             app:boxStrokeWidth="1dp"
             app:boxStrokeWidthFocused="1dp"

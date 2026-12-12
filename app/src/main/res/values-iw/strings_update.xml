@@ -8,11 +8,23 @@
     <string name="update_up_to_date_header">זו הגרסה האחרונה</string>
     <string name="update_update_available_header">עדכון זמין</string>
     <string name="update_unavailable_header">לא ניתן לבדוק אם יש עדכונים</string>
+    <string name="update_stable_unavailable_label">מידע על עדכונים בערוץ היציב אינו זמין.</string>
     <string name="update_check_again_button">בדיקה חוזרת</string>
+    <string name="update_retry_button">ניסיון חוזר</string>
     <string name="update_support_link_unavailable">לא ניתן לפתוח את הקישור במכשיר הזה.</string>
 
     <string name="update_update_button">עדכן כעת</string>
     <string name="update_progress_label">%1$s / %2$s</string>
+    <string name="update_checking_label">בדיקת עדכונים…</string>
+    <string name="update_downloading_label">הורדת העדכון…</string>
+    <string name="update_downloaded_label">ההורדה הסתיימה. טרם התקבל אישור שהעדכון הותקן.</string>
+    <string name="update_verifying_label">אימות קובץ העדכון…</string>
+    <string name="update_permission_required_label">נדרשת הרשאת התקנה. העדכון לא הותקן.</string>
+    <string name="update_installer_opened_label">תוכנית ההתקנה נפתחה. טרם התקבל אישור שהעדכון הותקן. אם ההתקנה בוטלה או נכשלה, אפשר לנסות שוב.</string>
+    <string name="update_download_failed_label">הורדת העדכון נכשלה. יש לנסות שוב.</string>
+    <string name="update_verification_failed_label">אימות קובץ העדכון נכשל ולכן הקובץ לא נפתח. יש לנסות שוב.</string>
+    <string name="update_install_failed_label">לא ניתן להתחיל בהתקנה. יש לנסות לעדכן שוב.</string>
+    <string name="update_metadata_expired_label">תוקף האישור לעדכון פג. יש לבדוק שוב אם יש עדכונים.</string>
     <string name="update_last_changelog_title">שינויים אחרונים</string>
 
     <string name="update_support_title">תמיכה בפיתוח</string>

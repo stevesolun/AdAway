@@ -16,6 +16,7 @@ import java.util.Base64;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 public class ManifestTest {
@@ -81,6 +82,37 @@ public class ManifestTest {
         Manifest manifest = new Manifest(envelope(payload), 41, publicKeyBase64);
 
         assertNull(manifest.apkUrl);
+    }
+
+    @Test
+    public void signedManifest_absentNullAndBlankFieldsDoNotSupplyAuthorization() throws Exception {
+        for (Object empty : new Object[]{null, JSONObject.NULL, "", "   "}) {
+            JSONObject data = new JSONObject(payloadWithDistribution("stable", "adaway"))
+                    .put("apkUrl", empty).put("channel", empty).put("store", empty);
+            String signed = envelope(data.toString());
+            Manifest manifest = new Manifest(signed, 41, publicKeyBase64);
+            assertNull(manifest.apkUrl);
+            assertNull(manifest.channel);
+            assertNull(manifest.store);
+            assertThrows(JSONException.class, () ->
+                    new Manifest(signed, 41, publicKeyBase64, "stable", "adaway"));
+            String withoutExpiry = envelope(data.put("expiresAt", empty).toString());
+            assertThrows(JSONException.class, () -> new Manifest(withoutExpiry, 41, publicKeyBase64));
+        }
+    }
+
+    @Test
+    public void signedManifest_literalNullIsNotAnAbsentValue() throws Exception {
+        String signed = envelope(payloadWithDistribution("null", "null"));
+        Manifest manifest = new Manifest(signed, 41, publicKeyBase64);
+        assertEquals("null", manifest.channel);
+        assertEquals("null", manifest.store);
+        assertThrows(JSONException.class, () ->
+                new Manifest(signed, 41, publicKeyBase64, "stable", "adaway"));
+        String invalidUrl = envelope(payloadWithApkUrl("null"));
+        assertThrows(JSONException.class, () -> new Manifest(invalidUrl, 41, publicKeyBase64));
+        String invalidExpiry = envelope(payload(42, validSha256(), "null"));
+        assertThrows(JSONException.class, () -> new Manifest(invalidExpiry, 41, publicKeyBase64));
     }
 
     @Test

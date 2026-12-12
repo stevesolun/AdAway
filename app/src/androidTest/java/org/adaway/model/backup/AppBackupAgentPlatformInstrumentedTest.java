@@ -83,7 +83,11 @@ public class AppBackupAgentPlatformInstrumentedTest {
         FilterSetStore.saveSet(context, SET, Collections.singleton(BACKUP_SOURCE_URL));
         FilterSetStore.setActiveProfile(context, SET);
         FilterSetStore.setGlobalEnabled(context, false);
-        FilterSetStore.setSchedule(context, SET, setCadence(), 4, 17, 23);
+        // Selecting Off on a new set is a no-op. Seed an actual schedule first
+        // so both cases verify the saved time, including when later disabled.
+        FilterSetStore.setSchedule(context, SET, FilterSetStore.SCHEDULE_WEEKLY, 4, 17, 23);
+        if (allSchedulesOff()) FilterSetStore.setSchedule(context, SET, FilterSetStore.SCHEDULE_OFF, 4, 17, 23);
+        assertSavedSetSchedule();
         assertTrue(context.getSharedPreferences("source_schedules", Context.MODE_PRIVATE)
                 .edit().putInt("schedule_url_" + BACKUP_SOURCE_URL, urlCadence())
                 .putInt("hour_url_" + BACKUP_SOURCE_URL, 11).commit());
@@ -106,10 +110,7 @@ public class AppBackupAgentPlatformInstrumentedTest {
         assertEquals(Collections.singleton(BACKUP_SOURCE_URL), FilterSetStore.getSetUrls(context, SET));
         assertEquals(SET, FilterSetStore.getActiveProfile(context));
         assertFalse(FilterSetStore.isGlobalScheduleEnabled(context));
-        assertEquals(setCadence(), FilterSetStore.getSchedule(context, SET));
-        assertEquals(4, FilterSetStore.getScheduleWeekdayIso(context, SET));
-        assertEquals(17, FilterSetStore.getScheduleHour(context, SET));
-        assertEquals(23, FilterSetStore.getScheduleMinute(context, SET));
+        assertSavedSetSchedule();
         SharedPreferences schedules = context.getSharedPreferences("source_schedules", Context.MODE_PRIVATE);
         assertEquals(urlCadence(), schedules.getInt("schedule_url_" + BACKUP_SOURCE_URL, -1));
         assertEquals(11, schedules.getInt("hour_url_" + BACKUP_SOURCE_URL, -1));
@@ -131,6 +132,13 @@ public class AppBackupAgentPlatformInstrumentedTest {
         clearProbeState();
         assertFalse("Probe preference should be cleaned after assertion.",
                 this.preferences.contains(PREF_KEY));
+    }
+
+    private void assertSavedSetSchedule() {
+        assertEquals(setCadence(), FilterSetStore.getSchedule(context, SET));
+        assertEquals(4, FilterSetStore.getScheduleWeekdayIso(context, SET));
+        assertEquals(17, FilterSetStore.getScheduleHour(context, SET));
+        assertEquals(23, FilterSetStore.getScheduleMinute(context, SET));
     }
 
     private static String phase() {

@@ -1,4 +1,4 @@
-"""Bounded SQLite checks of the actual Room provenance/delete queries on v32 indexes."""
+"""Bounded SQLite checks of the actual Room provenance/delete queries on v33 indexes."""
 
 import json
 import re
@@ -12,10 +12,10 @@ class CheckerAllowSqlTest(unittest.TestCase):
     def setUp(self):
         sql = DaoSql()
         self.runtime = sql.query("isAllowedByActiveRule")
-        source = DAO.with_name("HostListItemDao.java").read_text()
+        source = DAO.with_name("HostListItemDao.kt").read_text()
 
         def query(method):
-            expr = re.search(r"@Query\(((?:(?!@Query).)*?)\)\s+\S+ " + method + r"\(",
+            expr = re.search(r"@Query\(((?:(?!@Query).)*?)\)\s+fun " + method + r"\(",
                              source, re.S)[1]
             return sql.expand(expr.replace("HostEntryDao.", ""))
 
@@ -23,7 +23,7 @@ class CheckerAllowSqlTest(unittest.TestCase):
         self.remove = query("removeExactUserAllow")
         self.db = sqlite3.connect(":memory:")
         self.addCleanup(self.db.close)
-        schema = DAO.parents[7] / "schemas/org.adaway.db.AppDatabase/32.json"
+        schema = DAO.parents[7] / "schemas/org.adaway.db.AppDatabase/33.json"
         for entity in json.loads(schema.read_text())["database"]["entities"]:
             table = entity["tableName"]
             if table in ("hosts_lists", "hosts_meta"):

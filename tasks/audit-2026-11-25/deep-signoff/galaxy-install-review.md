@@ -46,6 +46,16 @@ prompt was cancelled; emulator installs used Android development tools.
 This did not test Samsung firmware, the phone's download route or ESET's
 paid web filtering. Do not bypass any warning.
 
+A separate Android 15 emulator with detection module 34314 repeated the test
+with a fresh GitHub download on December 12. SHA-256 on the host and the copy
+in Downloads both matched the public 12b digest above. With real-time Downloads
+protection, potentially unwanted and potentially unsafe application detection
+enabled, ESET displayed "No threats found" for `AdAway_13.5.12b.apk` by name.
+The separate in-depth scan reported 581 files and no threats. The file-specific
+message is the stronger evidence. This is not a Samsung or website verdict.
+Local evidence: `upgrade/scan35-max-confirmed.png`, `upgrade/scan35-max-scanA.png`
+and `upgrade/scan35-deviceA.png` under the December 12 audit reports.
+
 ## Signed walkthrough
 
 - Android 15 upgrade, 12b to 13b: same app ID and first install time, all
@@ -129,3 +139,163 @@ sets, DNS transcripts and signed-build screens. This is local evidence, not
 a permanent public artifact store. Remaining release requirements include
 the Galaxy warning disposition, physical signed APK smoke, revision-matched
 UX sign-off and protected release provenance per [RELEASING.md](../../../RELEASING.md).
+
+## Local 14b walkthrough
+
+The **first local** signed 13.5.14b build (130514, 4,307,811 bytes,
+SHA-256 `5856987bb5c087834efa5fbd842ef179fbc16683f17096707daa02d3ad0a24c0`)
+used the same signer as 12b. This is **not** a public digest. ESET on Android
+15 (module 34314, both optional application categories enabled) displayed
+"No threats found" for the APK by name and again for the installed app.
+The prior 581-file scan in the background was of 12b, not this candidate.
+On macOS the separate ESET Cyber Security in-depth read-only scan of the
+public 12b APK reported 880 scanned, 0 detections, 0 not scanned.
+
+- Android 16: installed public 12b, added a personal test rule through the
+  UI, upgraded in place and confirmed the same first-install timestamp,
+  personal rule, local VPN choice and all three enabled sources. Home
+  indicated protection had stopped on upgrade. One tap restored the VPN.
+- Android 15: a fresh install handled refusal of VPN permission, retry and
+  consent. Protection became active with about 87,700 blocked domains.
+  The stale completion bar observed here is KT-HOME-001.
+- Android 16: added a broken URL and saw HTTP 404 on the saved source.
+  Corrected the URL to the StevenBlack `alternates/fakenews-only/hosts`
+  list, used Apply, saw about 2,000 entries and no remaining Apply prompt.
+  The checker identified the chosen source. Disabled the list, applied and
+  enabled it again, leaving the three other sources enabled throughout.
+- `100percentfedup.com`, `21stcenturywire.com` and `70news.wordpress.com`
+  failed to resolve with the list enabled and all resolved after disabling
+  it. Immediately after re-enabling, ordinary Android lookups still returned
+  prior addresses. Direct fresh A queries to the VPN's configured DNS alias
+  returned no answers for all three, while `example.org` returned two.
+  After a VPN stop/start, ordinary lookups also reflected the new rules.
+  An existing cached answer or connection is not evidence of a new DNS
+  decision. The checker also showed "Blocked" while protection was off.
+  KT-UI-005 removes the promise of immediate network changes.
+- With protection on, Chrome displayed Ynet (including images and scroll),
+  BBC and Wikipedia. KSP reached its privacy prompt. No consent was given.
+  `doubleclick.net` resolved with protection off, not with it on. This is
+  not proof that every ad on these sites disappeared.
+
+## Revised signed 14b
+
+Local 130514, 4,308,215 bytes, SHA-256
+`80fb275091ed511abb6e8a5af6984312ef15af1b2c453e0164de4cc5d62fee55`.
+One matching signer, v2 and v3 verified. Signed manifest, artifact identity,
+checksums, SBOM and license boundary passed. Local builds have **no hosted
+provenance**. Do not use a local hash to validate a future GitHub download.
+
+- Android 15 verified the same SHA-256 in Downloads. ESET 12.1.4.0 displayed
+  "No threats found" for the APK by name and then for the installed app.
+  Evidence: `upgrade/m14-C-eset2.png`, `upgrade/m14-cFresh-install1.png`.
+  The macOS ESET read-only in-depth pass reported 880 scanned, 0 detections
+  and 0 not scanned. Neither finding determines what happened on the Galaxy.
+- The Android 15 fresh install asked for VPN access on Start. Three sources
+  became current, about 87,700 hosts were blocked and the prior stuck
+  completion bar cleared. On Android 16, replacing the earlier local 14b kept
+  the additional source, which appeared in the checker while the VPN was off.
+  The result was labeled "Block rule" rather than a live connectivity verdict.
+  After resume, all three custom test names and `doubleclick.net` failed to
+  resolve; `example.org` resolved.
+- Android 11 used a separate **direct public 12b to revised 14b upgrade**.
+  Before upgrading, added a personal block for `example.net`, disabled Peter
+  Lowe's list and applied. The UID (10170) and first-install time (16:30:01
+  guest time) were identical across 130512 and 130514. The disabled list
+  stayed off, the other two were current and the upgrade notice was visible.
+  All three control names resolved with protection off. After one explicit
+  resume, `example.net` and `doubleclick.net` failed to resolve while
+  `example.org`, Ynet and KSP resolved.
+- A pasted URL with a path matched the personal block. Adding an exception
+  returned two A answers for `example.net`; removing it returned zero again,
+  without deleting the original rule. Direct queries to the VPN DNS alias
+  still returned two answers for `example.org` in both cases.
+
+## Filter upgrade on signed candidates
+
+Android 15, prior local build 130514, 4,308,432 bytes, SHA-256
+`3765f3adaec26b42ab99b44a4948f22d90e051c6c22dc5a53fc015bfc138b0f7`.
+An ESET file scan and installation notification both reported no threats.
+The full workflow used ordinary on-screen controls and existing VPN consent:
+
+- In Discover, selected MoaAB and Hosts Blocking, confirmed Subscribe selected
+  and waited for both sources to load automatically. Home showed five enabled
+  sources (about 367,300 hosts). Show subscribed found both. Cancelling removal
+  preserved both. Confirming Unsubscribe selected returned Home to three current
+  sources and about 87,700 blocked hosts. No stuck syncing message on recheck.
+- Ten names were queried directly through the VPN before and after removal.
+  `ads.microsoft.com`, `analytics.bigdata.samsung.com`,
+  `metrics.media-amazon.com` and `telemetry.urs.microsoft.com` returned no
+  addresses with the two lists and resolved without them. DoubleClick stayed
+  blocked and example.org stayed reachable by DNS.
+- For limited-support lists, checked the review path and added the
+  [Japanese filter Plus source](https://raw.githubusercontent.com/Yuki2718/adblock2/main/japanese/jpf-plus.txt)
+  by URL. With only that list added to the defaults, ten rules were imported
+  and 646 lines skipped. Browser instructions became whole-domain blocks.
+  The same URL also reproduced this on signed public 12b on Android 14.
+
+Corrected local 130514, 4,310,098 bytes, SHA-256
+`08cc0f169a1d3c398032985678e487fba57354d6c7e1f96dee3aa9d2981f791e`.
+Verified one pinned v2/v3 signer, aligned APK, non-debuggable package, unchanged
+permissions relative to 12b, signed metadata, checksums, SBOM and license report.
+The file in Android 15 Downloads and installed base APK had the same hash.
+
+- ESET 12.1.4.0, module 34314, reported "No threats found" for the file by
+  name and on the subsequent in-depth device scan (583 files). Local evidence:
+  `upgrade/m14-G-eset2.png`, `upgrade/r35-G-app-scan2.png`. ESET on macOS
+  scanned 880 objects, none skipped, zero detections. The file scan runs after
+  transfer. It does not test the Galaxy's browser, URL reputation or firmware.
+- Android 15 in-place update: the four sources appeared due for refresh, the
+  VPN required one explicit resume and the old YouTube rule initially remained
+  active. After Update hosts, all four sources became current. The same list
+  now had two rules and 660 skipped lines. No subscription had to be recreated.
+  Two initial one-second probes timed out. In the complete repeat with a longer
+  read window, all seven DNS responses arrived with response code zero.
+
+| Direct A query | Before upgrade | After refresh |
+| --- | ---: | ---: |
+| www.youtube.com | 0 | 8 |
+| kotobank.jp | 0 | 4 |
+| digiday.jp | 0 | 4 |
+| 54ads.com | 0 | 0 |
+| ads.zippal.com | 0 | 0 |
+| doubleclick.net | 0 | 0 |
+| example.org | 2 | 2 |
+
+Numbers are answers observed for that source revision, not universal DNS
+counts or claims about cosmetic filtering. The stored syntax cannot be
+reconstructed offline. Until a valid refresh, previous rules remain active.
+If a source contains only unsupported rules, disable it and apply the change
+to remove its old rules.
+
+Android 11 retained UID 10170 and the same first-install time when upgrading
+again from the earlier local build. Two sources refreshed and Peter Lowe
+remained disabled. Direct queries found no addresses for the personal block
+or DoubleClick, and returned A records for example.org, Ynet and KSP.
+
+Android 16 on the same corrected local APK retained the custom StevenBlack
+source and three defaults. After resume and refresh all four were current.
+The three custom-list test names above and DoubleClick returned zero A
+records; example.org returned two. The Home progress indicator cleared.
+
+Additional checks on that corrected local APK:
+
+- The Android 11 minified clean-start gate passed ten consecutive foreground
+  checks with the same live process. Declining the system VPN request showed
+  "Protection is off." Selecting Local VPN again, tapping Start protection
+  and granting the request loaded the three defaults. Home displayed about
+  87,700 blocked hosts. DoubleClick returned no A records, and example.org,
+  Ynet, BBC, KSP and Wikipedia all returned at least one.
+- Android 16 Chrome with the VPN and all four sources: Ynet loaded headlines,
+  images and scrolled content. BBC and Wikipedia loaded. Walla presented a
+  cookie banner, KSP its privacy prompt. Those are partial checks only;
+  neither choice was accepted. On return Home showed protection active,
+  four current sources and 217 blocked DNS requests for the *whole session*.
+  The counter includes background traffic and is not a count of ads removed.
+  Local evidence includes `upgrade/r36-G-ynet-scroll.png`,
+  `upgrade/r36-G-ksp.png` and `upgrade/r36-G-post-browse.png`.
+- Normal Android 16 reboot without opening AdAway: the guest logged user
+  unlock at 17:53:09.189, the app process started for BootReceiver at
+  17:53:32.919 and its VPN foreground service started at 17:53:33.724.
+  The app did not crash. All three custom-list blocks and DoubleClick still
+  returned no A records, while example.org returned two. This shows eventual
+  restart with prior consent, not continuous filtering during boot.

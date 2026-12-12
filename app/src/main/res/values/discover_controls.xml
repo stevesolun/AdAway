@@ -2,6 +2,7 @@
 <resources>
     <color name="discover_control_accent">#FFADA8</color>
     <style name="Widget.AdAway.Discover.TextButton" parent="Widget.MaterialComponents.Button.TextButton">
+        <item name="android:textAllCaps">false</item>
         <item name="android:textColor">@color/discover_action_text</item>
     </style>
 </resources>

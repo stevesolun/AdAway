@@ -16,9 +16,9 @@ public class ApplyConfigurationSnackbarContractTest {
             throws Exception {
         String strings = readRepoFile("app/src/main/res/values/strings.xml");
         String snackbar = readRepoFile(
-                "app/src/main/java/org/adaway/ui/adblocking/ApplyConfigurationSnackbar.java");
+                "app/src/main/kotlin/org/adaway/ui/adblocking/ApplyConfigurationSnackbar.kt").replaceAll("\\s+", " ");
         String sources = readRepoFile(
-                "app/src/main/java/org/adaway/ui/hosts/HostsSourcesFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/hosts/HostsSourcesFragment.kt").replaceAll("\\s+", " ");
 
         assertTrue("Configuration apply feedback must include distinct success copy.",
                 strings.contains("notification_configuration_changed") &&
@@ -26,17 +26,22 @@ public class ApplyConfigurationSnackbarContractTest {
                         strings.contains("notification_configuration_applied") &&
                         strings.contains("notification_configuration_failed"));
         assertTrue("Successful source-toggle apply must show the applied confirmation.",
-                snackbar.contains("R.string.notification_configuration_applied") &&
-                        snackbar.contains("showApplied()"));
-        assertFalse("Apply success must not silently dismiss the wait snackbar.",
-                snackbar.contains("else if (this.update) {\n" +
-                        "            // Ignore next update event if events should be ignored"));
-        assertTrue("Sources update/apply success must use applied copy, not pending-apply copy.",
-                sources.contains("this.mViewModel.getApplyStatus().observe(lifecycleOwner,") &&
-                        snackbar.contains("status == ApplyStatus.SUCCEEDED) showApplied()") &&
-                        !sources.contains("Snackbar.make(coordinatorLayout, " +
-                                "R.string.notification_configuration_changed, " +
-                                "Snackbar.LENGTH_LONG).show();"));
+                snackbar.contains("fun showApplied() = showCompletion(R.string.notification_configuration_applied)") &&
+                        snackbar.contains("ApplyOutcome.APPLIED -> showApplied()"));
+        assertTrue("A recreated Sources view must render the retained apply status.",
+                sources.contains("mViewModel.getApplyStatus().observe(lifecycleOwner) { " +
+                        "applySnackbar.refreshSourceState() }"));
+        assertTrue("An outstanding selection takes priority over a completed apply.",
+                snackbar.contains("if (model.getApplyState().isPending()) { notifyUpdateAvailable() } else { " +
+                        "dismissNotifySnackbar() if (changed && status == ApplyStatus.SUCCEEDED) showApplied()"));
+        assertTrue("Busy and failed source updates must offer the original retry.",
+                snackbar.contains("status == ApplyStatus.BUSY || status == ApplyStatus.FAILED") &&
+                        snackbar.contains("showUnapplied(status == ApplyStatus.BUSY, model::retry)"));
+        assertFalse("The fragment must not report success with pending-apply copy.",
+                sources.contains("R.string.notification_configuration_changed"));
+        int cancelled = snackbar.indexOf("if (!source.checkAndRetrieveHostsSources()) return ApplyOutcome.FAILED");
+        assertTrue("Stopped synchronization must exit before applying protection.",
+                cancelled >= 0 && snackbar.indexOf("model.apply()") > cancelled);
     }
 
     private static String readRepoFile(String relativePath) throws Exception {

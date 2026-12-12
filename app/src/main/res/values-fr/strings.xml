@@ -166,9 +166,9 @@
 
     <!--Adware-->
     <string name="adware_header">Logiciels publicitaires</string>
-    <string name="adware_description">Vous trouverez ici les logiciels publicitaires installés, des applications néfastes qui ne peuvent pas être bloquées par AdAway. Ces applis utilisent par exemple des notifications Airpush qui surgissent même si l’appli n’est pas en cours de fonctionnement. Elles peuvent même changer votre sonnerie. La seule contre-mesure à votre disposition est de désinstaller ces applis en cliquant sur les éléments de la liste.</string>
+    <string name="adware_description">Ces applications contiennent des composants utilisés par certains SDK publicitaires. Cela ne signifie pas qu’elles sont malveillantes. Android demande confirmation avant toute désinstallation.</string>
     <string name="adware_scanning">Analyse…</string>
-    <string name="adware_empty">Aucun logiciel publicitaire n’a été trouvé</string>
+    <string name="adware_empty">Aucun composant correspondant trouvé dans les applications visibles par AdAway.</string>
 
     <!--Other-->
 

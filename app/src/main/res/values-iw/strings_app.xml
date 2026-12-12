@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">AdAway</string>
     <string name="app_description">חוסם פרסומות בקוד פתוח</string>
+    <string name="app_description_version">%1$s %2$s</string>
     <string name="app_logo">הסמל של AdAway</string>
 </resources>
 

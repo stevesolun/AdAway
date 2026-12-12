@@ -34,25 +34,33 @@ public class ApkInstallContinuationInstrumentedTest {
         receiver.permissionGranted = true;
         receiver.resumePendingInstall(context);
         receiver.resumePendingInstall(context);
+        receiver.work.awaitIdle();
 
         assertEquals(1, receiver.verificationCount);
         assertEquals(2, receiver.launched.size());
         Intent install = receiver.launched.get(1);
         assertEquals(Intent.ACTION_INSTALL_PACKAGE, install.getAction());
         assertEquals(APK, install.getData());
+        assertEquals("application/vnd.android.package-archive", install.getType());
+        // A null resolver would crash if Android needed a provider call to infer the MIME type.
+        assertEquals(install.getType(), install.resolveTypeIfNeeded(null));
+        assertTrue(install.resolveActivity(context.getPackageManager()) != null);
         assertTrue((install.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0);
         assertFalse(receiver.hasPendingInstall());
     }
 
     @Test
-    public void deniedPermissionDoesNotLoopSettingsOrLosePendingApk() {
+    public void deniedPermissionDoesNotLoopSettingsOrLaunchAfterALaterGrant() {
         Context context = ApplicationProvider.getApplicationContext();
         RecordingReceiver receiver = new RecordingReceiver();
         receiver.installApk(context, APK);
         receiver.resumePendingInstall(context);
+        receiver.permissionGranted = true;
+        receiver.resumePendingInstall(context);
+        receiver.work.awaitIdle();
         assertEquals(1, receiver.launched.size());
         assertEquals(0, receiver.verificationCount);
-        assertTrue(receiver.hasPendingInstall());
+        assertFalse(receiver.hasPendingInstall());
     }
 
     @Test
@@ -63,6 +71,7 @@ public class ApkInstallContinuationInstrumentedTest {
         receiver.cancel();
         receiver.permissionGranted = true;
         receiver.resumePendingInstall(context);
+        receiver.work.awaitIdle();
         assertFalse(receiver.hasPendingInstall());
         assertEquals(0, receiver.verificationCount);
         assertEquals(1, receiver.launched.size());
@@ -76,12 +85,14 @@ public class ApkInstallContinuationInstrumentedTest {
         receiver.permissionGranted = true;
         receiver.verified = false;
         receiver.resumePendingInstall(context);
+        receiver.work.awaitIdle();
         assertEquals(1, receiver.verificationCount);
         assertEquals(1, receiver.launched.size());
         assertFalse(receiver.hasPendingInstall());
     }
 
     private static final class RecordingReceiver extends ApkDownloadReceiver {
+        final ApkWorkProbe work = new ApkWorkProbe();
         final List<Intent> launched = new ArrayList<>();
         boolean permissionGranted;
         boolean verified = true;
@@ -92,19 +103,24 @@ public class ApkInstallContinuationInstrumentedTest {
         }
 
         @Override
-        boolean canRequestPackageInstalls(Context context) {
+        protected void executeAsync(Runnable task) {
+            super.executeAsync(work.record(task));
+        }
+
+        @Override
+        protected boolean canRequestPackageInstalls(Context context) {
             return this.permissionGranted;
         }
 
         @Override
-        boolean isVerifiedApk(Context context, Uri apkUri) {
+        protected boolean isVerifiedApk(Context context, Uri apkUri) {
             assertEquals(APK, apkUri);
             this.verificationCount++;
             return this.verified;
         }
 
         @Override
-        boolean startActivityIfResolvable(Context context, Intent intent, String target) {
+        protected boolean startActivityIfResolvable(Context context, Intent intent, String target) {
             this.launched.add(intent);
             return true;
         }

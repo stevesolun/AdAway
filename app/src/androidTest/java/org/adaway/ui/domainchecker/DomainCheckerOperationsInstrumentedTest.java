@@ -30,7 +30,10 @@ import org.adaway.db.dao.HostsSourceDao;
 import org.adaway.db.entity.HostListItem;
 import org.adaway.db.entity.HostsSource;
 import org.adaway.db.entity.ListType;
+import org.adaway.helper.PreferenceHelper;
+import org.adaway.model.adblocking.AdBlockMethod;
 import org.adaway.model.source.SourceOperationCoordinator;
+import org.adaway.model.vpn.VpnModel;
 import org.adaway.testing.InstrumentedTestState;
 import org.adaway.ui.home.HomeActivity;
 import org.adaway.util.AppExecutors;
@@ -77,6 +80,37 @@ public class DomainCheckerOperationsInstrumentedTest {
     }
 
     @Test(timeout = 120000)
+    public void editingInputWhileCheckingCannotMutateThePreviousHost() throws Exception {
+        try (ActivityScenario<HomeActivity> scenario = openChecker()) {
+            holdDisk();
+            scenario.onActivity(activity -> {
+                TextView input = activity.findViewById(R.id.domainEditText);
+                input.setText(HOST);
+                activity.findViewById(R.id.checkButton).performClick();
+                input.setText(OTHER);
+            });
+            release.countDown();
+            awaitIdle(scenario);
+            scenario.onActivity(activity -> {
+                View block = activity.findViewById(R.id.blockButton);
+                TextView input = activity.findViewById(R.id.domainEditText);
+                assertTrue(activity.findViewById(R.id.checkButton).isEnabled());
+                assertFalse(block.isEnabled());
+                // performClick can bypass View.isEnabled(), unlike a real touch event.
+                block.performClick();
+                assertFalse(model(activity).loading.getValue());
+                input.setText("https://" + HOST + "./path");
+                assertTrue("The same normalized host remains actionable", block.isEnabled());
+                input.setText(OTHER);
+                assertFalse(block.isEnabled());
+            });
+            drainDisk();
+            assertNull(userRule());
+            assertTrue(database.hostsListItemDao().getExactEntriesForHost(OTHER).isEmpty());
+        }
+    }
+
+    @Test(timeout = 120000)
     public void heldBlockHasNoSuccessAndCompletesOnRecreatedView() throws Exception {
         try (ActivityScenario<HomeActivity> scenario = openChecker()) {
             check(scenario, HOST);
@@ -86,7 +120,7 @@ public class DomainCheckerOperationsInstrumentedTest {
                 assertFalse(activity.findViewById(R.id.checkButton).isEnabled());
                 assertFalse(activity.findViewById(R.id.blockButton).isEnabled());
                 assertFalse(hasText(activity.getWindow().getDecorView(),
-                        application.getString(R.string.domain_checker_blocked_snack, HOST)));
+                        application.getString(R.string.domain_checker_root_saved, HOST)));
                 model(activity).unblockDomain(HOST);
             });
             assertTrue(database.hostsListItemDao().getExactEntriesForHost(HOST).isEmpty());
@@ -97,7 +131,7 @@ public class DomainCheckerOperationsInstrumentedTest {
             });
             release.countDown();
             awaitIdle(scenario);
-            awaitText(scenario, application.getString(R.string.domain_checker_blocked_snack, HOST));
+            awaitText(scenario, application.getString(R.string.domain_checker_root_saved, HOST));
             scenario.onActivity(activity -> assertEquals(DomainCheckResult.Status.BLOCKED,
                     model(activity).checkResult.getValue().status));
             assertEquals(1, database.hostsListItemDao().getExactEntriesForHost(HOST).size());
@@ -109,14 +143,44 @@ public class DomainCheckerOperationsInstrumentedTest {
         seedRule(ListType.BLOCKED);
         try (ActivityScenario<HomeActivity> scenario = openChecker()) {
             check(scenario, HOST);
-            heldClick(scenario, R.id.unblockButton, R.string.domain_checker_allowed_snack);
+            heldClick(scenario, R.id.unblockButton);
             assertEquals(ListType.ALLOWED, database.hostEntryDao().getRootTypeForHost(HOST));
-            heldClick(scenario, R.id.removeAllowButton, R.string.domain_checker_allow_removed);
+            heldClick(scenario, R.id.removeAllowButton);
             assertEquals("Removing an exception must restore the underlying user block",
                     ListType.BLOCKED, database.hostEntryDao().getRootTypeForHost(HOST));
-            heldClick(scenario, 0, R.string.domain_checker_rule_deleted);
+            heldClick(scenario, 0);
             assertNull(userRule());
         }
+    }
+
+    @Test(timeout = 120000)
+    public void blockAllowAndUndoPreserveDisabledPersonalRules() throws Exception {
+        var rules = database.hostsListItemDao();
+        for (ListType type : new ListType[]{ListType.REDIRECTED, ListType.ALLOWED}) {
+            HostListItem item = new HostListItem();
+            item.setSourceId(HostsSource.USER_SOURCE_ID);
+            item.setHost(HOST);
+            item.setType(type);
+            item.setEnabled(false);
+            if (type == ListType.REDIRECTED) item.setRedirection("8.8.8.8");
+            rules.insert(item);
+        }
+        List<HostListItem> disabled = rules.getExactEntriesForHost(HOST);
+        assertEquals(2, disabled.size());
+        try (ActivityScenario<HomeActivity> scenario = openChecker()) {
+            check(scenario, HOST);
+            heldClick(scenario, R.id.blockButton);
+            assertEquals(ListType.BLOCKED, database.hostEntryDao().getRootTypeForHost(HOST));
+            heldClick(scenario, R.id.unblockButton);
+            assertEquals(ListType.ALLOWED, database.hostEntryDao().getRootTypeForHost(HOST));
+            heldClick(scenario, R.id.removeAllowButton);
+            assertEquals(ListType.BLOCKED, database.hostEntryDao().getRootTypeForHost(HOST));
+            heldClick(scenario, 0);
+            scenario.onActivity(activity -> assertEquals(DomainCheckResult.Status.UNKNOWN,
+                    model(activity).checkResult.getValue().status));
+        }
+        assertEquals(disabled.size(), rules.getExactEntriesForHost(HOST).size());
+        for (HostListItem rule : disabled) assertEquals(rule, rules.getById(rule.getId()));
     }
 
     @Test(timeout = 120000)
@@ -166,21 +230,21 @@ public class DomainCheckerOperationsInstrumentedTest {
                 assertTrue(activity.findViewById(R.id.checkButton).isEnabled());
                 assertEquals(View.GONE, activity.findViewById(R.id.resultCard).getVisibility());
                 assertFalse(hasText(activity.getWindow().getDecorView(),
-                        application.getString(R.string.domain_checker_blocked_snack, HOST)));
+                        application.getString(R.string.domain_checker_root_saved, HOST)));
             });
             assertNull(userRule());
             dropFailure();
             check(scenario, HOST);
             scenario.onActivity(activity -> activity.findViewById(R.id.blockButton).performClick());
             awaitIdle(scenario);
-            awaitText(scenario, application.getString(R.string.domain_checker_blocked_snack, HOST));
+            awaitText(scenario, application.getString(R.string.domain_checker_root_saved, HOST));
             assertEquals(ListType.BLOCKED, userRule().getType());
         }
     }
 
     @Test(timeout = 60000)
     public void successfulBlockFeedbackSurvivesRecreationAndClearsOnNextCheck() throws Exception {
-        String confirmation = application.getString(R.string.domain_checker_blocked_snack, HOST);
+        String confirmation = application.getString(R.string.domain_checker_root_saved, HOST);
         try (ActivityScenario<HomeActivity> scenario = openChecker()) {
             check(scenario, HOST);
             scenario.onActivity(activity -> assertTrue(activity.findViewById(R.id.blockButton).performClick()));
@@ -218,11 +282,17 @@ public class DomainCheckerOperationsInstrumentedTest {
         failInsert("host_entries");
         try (ActivityScenario<HomeActivity> scenario = openChecker()) {
             check(scenario, HOST);
+            PreferenceHelper.setAbBlockMethod(application, AdBlockMethod.VPN);
+            VpnModel vpn = (VpnModel) application.getAdBlockModel();
+            assertEquals(ListType.ALLOWED, vpn.getEntry(HOST).getType());
             scenario.onActivity(activity -> activity.findViewById(R.id.blockButton).performClick());
             awaitIdle(scenario);
             awaitText(scenario, application.getString(R.string.domain_checker_change_failed));
             assertEquals("The rule write committed before runtime sync failed",
                     ListType.BLOCKED, userRule().getType());
+            assertSame(vpn, application.getAdBlockModel());
+            assertEquals("The warmed VPN must see the committed block before retry",
+                    ListType.BLOCKED, vpn.getEntry(HOST).getType());
             scenario.onActivity(activity -> {
                 assertTrue(activity.findViewById(R.id.checkButton).isEnabled());
                 assertEquals(View.GONE, activity.findViewById(R.id.resultCard).getVisibility());
@@ -247,15 +317,7 @@ public class DomainCheckerOperationsInstrumentedTest {
             Field field = DomainCheckerViewModel.class.getDeclaredField("mHostsSourceDao");
             field.setAccessible(true);
             Object original = field.get(owner.get());
-            Object failing = Proxy.newProxyInstance(HostsSourceDao.class.getClassLoader(),
-                    new Class<?>[]{HostsSourceDao.class}, (proxy, method, args) -> {
-                        if (method.getName().equals("getAll")) throw new SQLiteException("test read");
-                        try {
-                            return method.invoke(original, args);
-                        } catch (InvocationTargetException exception) {
-                            throw exception.getCause();
-                        }
-                    });
+            Object failing = failDaoMethod(original, "getAll");
             try {
                 field.set(owner.get(), failing);
                 check(scenario, OTHER);
@@ -274,6 +336,41 @@ public class DomainCheckerOperationsInstrumentedTest {
         }
     }
 
+    private static Object failDaoMethod(Object original, String name) {
+        return Proxy.newProxyInstance(HostsSourceDao.class.getClassLoader(),
+                new Class<?>[]{HostsSourceDao.class}, (proxy, method, args) -> {
+                    if (method.getName().equals(name)) throw new SQLiteException("test " + name);
+                    try {
+                        return method.invoke(original, args);
+                    } catch (InvocationTargetException exception) {
+                        throw exception.getCause();
+                    }
+                });
+    }
+
+    @Test(timeout = 120000)
+    public void failedRuleCountRollsBackTheAllowAndKeepsTheOriginalBlock() throws Exception {
+        seedRule(ListType.BLOCKED);
+        try (ActivityScenario<HomeActivity> scenario = openChecker()) {
+            check(scenario, HOST);
+            AtomicReference<DomainCheckerViewModel> owner = new AtomicReference<>();
+            scenario.onActivity(activity -> owner.set(model(activity)));
+            Field field = DomainCheckerViewModel.class.getDeclaredField("mHostsSourceDao");
+            field.setAccessible(true);
+            Object original = field.get(owner.get());
+            try {
+                field.set(owner.get(), failDaoMethod(original, "updateActiveRuleStats"));
+                scenario.onActivity(activity -> activity.findViewById(R.id.unblockButton).performClick());
+                awaitIdle(scenario);
+                awaitText(scenario, application.getString(R.string.domain_checker_change_failed));
+                assertEquals(ListType.BLOCKED, database.hostEntryDao().getRootTypeForHost(HOST));
+                assertEquals(1, database.hostsListItemDao().getExactEntriesForHost(HOST).size());
+            } finally {
+                field.set(owner.get(), original);
+            }
+        }
+    }
+
     @Test(timeout = 120000)
     public void failedAllowRefreshRetriesWithoutDuplicatesOrLosingUnderlyingBlock() throws Exception {
         seedRule(ListType.BLOCKED);
@@ -284,10 +381,7 @@ public class DomainCheckerOperationsInstrumentedTest {
             Field field = DomainCheckerViewModel.class.getDeclaredField("mHostsSourceDao");
             field.setAccessible(true);
             Object original = field.get(owner.get());
-            Object failing = Proxy.newProxyInstance(HostsSourceDao.class.getClassLoader(),
-                    new Class<?>[]{HostsSourceDao.class}, (proxy, method, args) -> {
-                        throw new SQLiteException("test refresh");
-                    });
+            Object failing = failDaoMethod(original, "getAll");
             try {
                 field.set(owner.get(), failing);
                 scenario.onActivity(activity -> activity.findViewById(R.id.unblockButton)
@@ -296,14 +390,14 @@ public class DomainCheckerOperationsInstrumentedTest {
                 awaitText(scenario, application.getString(R.string.domain_checker_change_failed));
                 scenario.onActivity(activity -> assertFalse(hasText(
                         activity.getWindow().getDecorView(),
-                        application.getString(R.string.domain_checker_allowed_snack, HOST))));
+                        application.getString(R.string.domain_checker_root_saved, HOST))));
                 assertEquals(ListType.ALLOWED, database.hostEntryDao().getRootTypeForHost(HOST));
             } finally {
                 field.set(owner.get(), original);
             }
             scenario.onActivity(activity -> model(activity).unblockDomain(HOST));
             awaitIdle(scenario);
-            awaitText(scenario, application.getString(R.string.domain_checker_allowed_snack, HOST));
+            awaitText(scenario, application.getString(R.string.domain_checker_root_saved, HOST));
             assertEquals("One underlying block and one allow exception after retry", 2,
                     database.hostsListItemDao().getExactEntriesForHost(HOST).size());
             scenario.onActivity(activity -> activity.findViewById(R.id.removeAllowButton)
@@ -393,9 +487,9 @@ public class DomainCheckerOperationsInstrumentedTest {
         }
     }
 
-    private void heldClick(ActivityScenario<HomeActivity> scenario, int id, int message)
+    private void heldClick(ActivityScenario<HomeActivity> scenario, int id)
             throws Exception {
-        String expected = application.getString(message, HOST);
+        String expected = application.getString(R.string.domain_checker_root_saved, HOST);
         holdDisk();
         scenario.onActivity(activity -> {
             View control = id == 0 ? findText(activity.findViewById(R.id.sourcesContainer),

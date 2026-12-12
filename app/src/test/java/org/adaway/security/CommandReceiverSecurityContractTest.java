@@ -76,12 +76,12 @@ public class CommandReceiverSecurityContractTest {
 
     @Test
     public void commandReceiverSourceKeepsActionAndDispatchGuardInOrder() throws IOException {
-        String source = read("app/src/main/java/org/adaway/broadcast/CommandReceiver.java");
+        String source = read("app/src/main/kotlin/org/adaway/broadcast/CommandReceiver.kt");
 
         assertEquals("Manifest and source command action must not drift.",
                 SEND_COMMAND_ACTION, stringConstant(source, "SEND_COMMAND_ACTION"));
 
-        int actionGuard = source.indexOf("if (SEND_COMMAND_ACTION.equals(intent.getAction()))");
+        int actionGuard = source.indexOf("if (intent?.action != SEND_COMMAND_ACTION) return");
         int modelLookup = source.indexOf("getModel(context)", actionGuard);
         int commandRead = source.indexOf("Command.readFromIntent(intent)", actionGuard);
         int unknownGuard = source.indexOf("if (command == Command.UNKNOWN)", commandRead);
@@ -97,17 +97,17 @@ public class CommandReceiverSecurityContractTest {
                 actionGuard < commandRead);
         assertTrue("Malformed commands must return without looking up a model or claiming work.",
                 commandRead < unknownGuard && unknownGuard < claim && claim < modelLookup
-                        && source.substring(unknownGuard, claim).contains("return;"));
+                        && source.substring(unknownGuard, claim).contains("return"));
         assertTrue("Busy commands must return with feedback before model lookup or dispatch.",
                 claim < busyGuard && busyGuard < modelLookup && modelLookup < dispatch
                         && source.substring(busyGuard, modelLookup).contains("showBusy(context)")
-                        && source.substring(busyGuard, modelLookup).contains("return;"));
+                        && source.substring(busyGuard, modelLookup).contains("return"));
         assertTrue("Command execution must stay off the broadcast thread after validation.",
                 commandRead < dispatch);
         assertTrue("The production executor must remain the disk executor.",
-                source.contains("return AppExecutors.getInstance().diskIO();"));
+                source.contains("getCommandExecutor(): Executor = AppExecutors.getInstance().diskIO()"));
         assertTrue("The model must remain application-owned.",
-                source.contains("context.getApplicationContext()).getAdBlockModel()"));
+                source.contains("context.applicationContext as AdAwayApplication).getAdBlockModel()"));
     }
 
     private static Document manifest() throws Exception {

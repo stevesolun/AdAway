@@ -40,7 +40,6 @@
             app:title="@string/pref_update_sync_on_update" />
         <SwitchPreferenceCompat
             app:defaultValue="@bool/pref_update_only_on_wifi_def"
-            app:dependency="@string/pref_update_check_hosts_daily_key"
             app:key="@string/pref_update_only_on_wifi_key"
             app:title="@string/pref_update_sync_unmetered_only" />
     </PreferenceCategory>

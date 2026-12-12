@@ -16,8 +16,8 @@ public class AiSurfaceContractTest {
     @Test
     public void aiUserSurfaceIsRemovedFromDefaultProduct() throws IOException {
         String gradle = read("app/build.gradle");
-        String home = read("app/src/main/java/org/adaway/ui/home/HomeFragment.java");
-        String discover = read("app/src/main/java/org/adaway/ui/discover/DiscoverFragment.java");
+        String home = read("app/src/main/kotlin/org/adaway/ui/home/HomeFragment.kt");
+        String discover = read("app/src/main/kotlin/org/adaway/ui/discover/DiscoverFragment.kt");
         String prefs = read("app/src/main/res/xml/preferences_main.xml");
         String manifest = read("app/src/main/AndroidManifest.xml");
         String readme = read("README.md");
@@ -35,13 +35,16 @@ public class AiSurfaceContractTest {
                         discover.contains("AiSuggestBottomSheet"));
         assertFalse("Main preferences must not expose AI settings.",
                 prefs.contains("PrefsAiFragment") || prefs.contains("preferences_ai"));
-        assertFalse("AI production source package must not contain Java sources.",
-                containsJavaFile(repoDir().resolve("app/src/main/java/org/adaway/model/ai")));
-        assertFalse("AI UI package must not contain Java sources.",
-                containsJavaFile(repoDir().resolve("app/src/main/java/org/adaway/ui/ai")));
-        assertFalse("AI settings fragment must be removed.",
-                Files.exists(repoDir().resolve(
-                        "app/src/main/java/org/adaway/ui/prefs/PrefsAiFragment.java")));
+        for (String language : new String[]{"java", "kotlin"}) {
+            Path root = repoDir().resolve("app/src/main").resolve(language).resolve("org/adaway");
+            assertFalse("AI production source package must stay removed.",
+                    containsSource(root.resolve("model/ai")));
+            assertFalse("AI UI package must stay removed.",
+                    containsSource(root.resolve("ui/ai")));
+            assertFalse("AI settings fragment must stay removed.",
+                    Files.exists(root.resolve("ui/prefs/PrefsAiFragment.java")) ||
+                            Files.exists(root.resolve("ui/prefs/PrefsAiFragment.kt")));
+        }
         assertFalse("AI layouts and strings must be removed.",
                 Files.exists(repoDir().resolve("app/src/main/res/layout/bottom_sheet_ai_suggest.xml")) ||
                         Files.exists(repoDir().resolve("app/src/main/res/xml/preferences_ai.xml")) ||
@@ -62,13 +65,13 @@ public class AiSurfaceContractTest {
         return new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
     }
 
-    private static boolean containsJavaFile(Path directory) throws IOException {
+    private static boolean containsSource(Path directory) throws IOException {
         if (!Files.isDirectory(directory)) {
             return false;
         }
         try (Stream<Path> paths = Files.walk(directory)) {
             return paths.anyMatch(path -> Files.isRegularFile(path)
-                    && path.toString().endsWith(".java"));
+                    && (path.toString().endsWith(".java") || path.toString().endsWith(".kt")));
         }
     }
 

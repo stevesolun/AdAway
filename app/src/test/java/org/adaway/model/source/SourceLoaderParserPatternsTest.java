@@ -27,6 +27,33 @@ import static org.junit.Assert.*;
 public class SourceLoaderParserPatternsTest {
 
     @Test
+    public void browserFragmentsNeverBecomeWholeDomainRules() {
+        for (String separator : new String[] {"#%#", "#@%#", "#@?#", "#$?#", "#@$#", "#@$?#", "#^#", "#fragment"}) {
+            String rule = "video.example" + separator + "//scriptlet('test')";
+            assertNull(rule, SourceLoader.extractRuleFromNonHostsSyntax(rule));
+        }
+        assertNull(SourceLoader.extractRuleFromNonHostsSyntax("video.example #%#//scriptlet('test')"));
+        assertNull(SourceLoader.extractRuleFromNonHostsSyntax("video.example ##.advertising"));
+        assertNull(SourceLoader.extractRuleFromNonHostsSyntax("video.example ## .advertising"));
+        assertNull(SourceLoader.extractRuleFromNonHostsSyntax("video.example #%# //scriptlet('test')"));
+        assertNull(SourceLoader.extractRuleFromNonHostsSyntax("local=/video.example/#%#test"));
+        assertNull(SourceLoader.extractRuleFromNonHostsSyntax("||video.example^#%#test"));
+        assertNull(SourceLoader.extractRuleFromNonHostsSyntax("video.example#fragment"));
+        assertNull(SourceLoader.extractRuleFromNonHostsSyntax("video.example#%#"));
+    }
+
+    @Test
+    public void standaloneCommentsAndDnsmasqTargetsRemainUsable() {
+        for (String rule : new String[] {"safe.example # note", "safe.example# note",
+                "safe.example\t#note", "safe.example#", "safe.example # note mentioning ##"}) {
+            assertEquals(rule, "safe.example", SourceLoader.extractHostnameFromNonHostsSyntax(rule));
+            assertEquals(rule, EXACT, SourceLoader.extractRuleKindFromNonHostsSyntax(rule));
+        }
+        assertEquals(SUFFIX, SourceLoader.extractRuleKindFromNonHostsSyntax("address=/safe.example/# # note"));
+        assertEquals(SUFFIX, SourceLoader.extractRuleKindFromNonHostsSyntax("||safe.example^ # note"));
+    }
+
+    @Test
     public void abpSeparatorFollowedByPathIsNotAWholeDomainBlock() {
         assertNull(SourceLoader.extractHostnameFromNonHostsSyntax("||example.com^/advert"));
         assertNull(SourceLoader.extractHostnameFromNonHostsSyntax("||example.com^banner"));

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="rule_suffix_scope">%1$s ותת־המתחמים שלו</string>
+    <string name="rule_suffix_edit">הכלל חל גם על תת־מתחמים. יש להזין שם מארח ללא תווים כלליים.</string>
+    <string name="rule_needs_review">%1$s\nיש לערוך את הכלל כדי לתקן את שם המארח או את היעד.</string>
+    <string name="rule_write_failed">שמירת השינויים בכללים נכשלה. אף אחד מהשינויים האלה לא נשמר.</string>
+    <string name="log_invalid_rule">לא ניתן להוסיף כלל עבור שם DNS זה.</string>
+</resources>

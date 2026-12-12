@@ -13,25 +13,26 @@ public class BackupSafContractTest {
     @Test
     public void prefsBackupRestoreUsesSafJsonDocumentContracts() throws Exception {
         String source = readRepoFile(
-                "app/src/main/java/org/adaway/ui/prefs/PrefsBackupRestoreFragment.java");
+                "app/src/main/kotlin/org/adaway/ui/prefs/PrefsBackupRestoreFragment.kt");
 
         assertTrue("Backup export must create a JSON document through SAF.",
-                source.contains("new CreateDocument(JSON_MIME_TYPE)") &&
-                        source.contains("private static final String JSON_MIME_TYPE = " +
+                source.contains("CreateDocument(JSON_MIME_TYPE)") &&
+                        source.contains("private const val JSON_MIME_TYPE = " +
                                 "\"application/json\""));
         assertTrue("Backup export must suggest the stable AdAway backup filename.",
-                source.contains("private static final String BACKUP_FILE_NAME = " +
+                source.contains("private const val BACKUP_FILE_NAME = " +
                         "\"adaway-backup.json\"") &&
-                        source.contains("this.exportActivityLauncher.launch(BACKUP_FILE_NAME)"));
+                        source.contains("exportActivityLauncher.launch(BACKUP_FILE_NAME)"));
         assertTrue("Backup restore must use SAF open-document and mark it openable.",
-                source.contains("new OpenDocument()") &&
+                source.contains("object : OpenDocument()") &&
                         source.contains(".addCategory(CATEGORY_OPENABLE)"));
         assertTrue("Backup restore must prefer JSON on modern Android.",
-                source.contains("mimeTypes = new String[]{JSON_MIME_TYPE};"));
+                source.contains("importActivityLauncher.launch(restoreMimeTypes(Build.VERSION.SDK_INT))") &&
+                        source.contains("else -> arrayOf(JSON_MIME_TYPE)"));
         assertTrue("Backup restore must keep compatibility fallbacks for older pickers.",
-                source.contains("mimeTypes = new String[]{\"*/*\"};") &&
-                        source.contains("mimeTypes = new String[]{JSON_MIME_TYPE, " +
-                                "\"application/octet-stream\"};"));
+                source.contains("sdkInt < 28 -> arrayOf(\"*/*\")") &&
+                        source.contains("sdkInt < 29 -> arrayOf(JSON_MIME_TYPE, " +
+                                "\"application/octet-stream\")"));
     }
 
     private static String readRepoFile(String relativePath) throws Exception {

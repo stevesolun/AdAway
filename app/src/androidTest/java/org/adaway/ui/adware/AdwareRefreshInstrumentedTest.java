@@ -80,6 +80,32 @@ public class AdwareRefreshInstrumentedTest {
     }
 
     @Test
+    public void incompleteScanKeepsMatchesAndNeverReportsAnEmptyCleanScan() {
+        try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
+            scenario.onActivity(activity -> {
+                installModel(activity);
+                this.data.partial = true;
+                openScanner(activity);
+                this.scans.drain();
+                assertSingleRow(activity);
+                TextView status = activity.findViewById(R.id.adware_status_text);
+                assertEquals(View.VISIBLE, status.getVisibility());
+                assertEquals(activity.getString(R.string.adware_incomplete), status.getText().toString());
+                this.data.next = Collections.emptyList();
+                assertTrue(status.performClick());
+                this.scans.drain();
+                assertEquals(View.GONE, activity.findViewById(R.id.adware_list).getVisibility());
+                assertEquals(activity.getString(R.string.adware_incomplete), status.getText().toString());
+                this.data.partial = false;
+                assertTrue(status.performClick());
+                this.scans.drain();
+                assertEquals(activity.getString(R.string.adware_empty), status.getText().toString());
+                assertFalse(status.isClickable());
+            });
+        }
+    }
+
+    @Test
     public void reopeningScannerUsesSameModelAndRescansAfterAnEmptyResult() {
         try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
             scenario.onActivity(activity -> {
@@ -182,7 +208,10 @@ public class AdwareRefreshInstrumentedTest {
     private static final class Fixture extends AdwareLiveData {
         List<AdwareInstall> next = installed();
         Fixture(Executor scans) { super(null, scans, Runnable::run); }
-        @Override List<AdwareInstall> loadData() { return new ArrayList<>(this.next); }
+        boolean partial;
+        @Override public ScanResult loadData() {
+            return new ScanResult(new ArrayList<>(this.next), this.partial);
+        }
     }
 
     private static final class QueueExecutor implements Executor {

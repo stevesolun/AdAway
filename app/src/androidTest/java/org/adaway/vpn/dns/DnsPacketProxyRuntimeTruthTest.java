@@ -29,6 +29,7 @@ import org.adaway.db.entity.RuleKind;
 import org.adaway.helper.PreferenceHelper;
 import org.adaway.model.adblocking.AdBlockMethod;
 import org.adaway.model.source.SiteCompatibilityAllowlist;
+import org.adaway.vpn.VpnSession;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -114,11 +115,28 @@ public class DnsPacketProxyRuntimeTruthTest {
     }
 
     @Test
+    public void legacyPrivateRedirectFailsLocallyWithoutForwarding() throws Exception {
+        insertHostListItem(redirectedHost, REDIRECTED, EXACT, "100.64.0.1");
+        hostEntryDao.sync();
+        application.invalidateVpnRulesCache();
+        RecordingEventLoop loop = new RecordingEventLoop();
+        DnsPacketProxy proxy = DnsPacketTestFixtures.newFixedServerProxy(
+                loop, InetAddress.getByName("192.0.2.53"));
+        proxy.initialize(application);
+        proxy.handleDnsRequest(buildDnsQueryPacket(redirectedHost));
+        assertEquals(0, loop.forwardedPackets);
+        assertNotNull(loop.devicePacket);
+        Message response = readDnsResponse(loop.devicePacket);
+        assertEquals(org.xbill.DNS.Rcode.SERVFAIL, response.getRcode());
+        assertEquals(0, response.getHeader().getCount(Section.ANSWER));
+    }
+
+    @Test
     public void mixedTrafficKeepsDecisionsIsolatedAcrossWarmCacheHits() throws Exception {
         insertHostListItem(suffixHost, BLOCKED, SUFFIX, null);
         String allowed = "allowed." + suffixHost;
         insertHostListItem(allowed, ALLOWED, EXACT, null);
-        insertHostListItem(redirectedHost, REDIRECTED, EXACT, "192.0.2.50");
+        insertHostListItem(redirectedHost, REDIRECTED, EXACT, "9.9.9.9");
         hostEntryDao.sync();
         application.invalidateVpnRulesCache();
         RecordingEventLoop loop = new RecordingEventLoop();
@@ -159,6 +177,34 @@ public class DnsPacketProxyRuntimeTruthTest {
                     + " p95=" + samples[samples.length * 95 / 100]
                     + " p99=" + samples[samples.length * 99 / 100]);
         }
+    }
+
+    @Test
+    public void sessionCountsOnlyBlockedRequestsNotRulesLookupsOrRedirects() throws Exception {
+        String allowedHost = "allowed." + suffixHost;
+        insertHostListItem(suffixHost, BLOCKED, SUFFIX, null);
+        insertHostListItem(allowedHost, ALLOWED, EXACT, null);
+        insertHostListItem(redirectedHost, REDIRECTED, EXACT, "93.184.216.34");
+        hostEntryDao.sync();
+        application.invalidateVpnRulesCache();
+        VpnSession session = new VpnSession();
+        RecordingEventLoop loop = new RecordingEventLoop();
+        DnsPacketProxy proxy = new DnsPacketProxy(loop,
+                new FixedDnsServerMapper(InetAddress.getByName("8.8.8.8")), session);
+        proxy.initialize(application);
+        proxy.handleDnsRequest(new byte[]{0, 1, 2});
+        assertEquals(0, loop.forwardedPackets);
+        proxy.handleDnsRequest(buildDnsQueryPacket(allowedHost));
+        assertEquals(1, loop.forwardedPackets);
+        assertNull(loop.devicePacket);
+        proxy.handleDnsRequest(buildDnsQueryPacket(redirectedHost));
+        assertEquals(1, loop.forwardedPackets);
+        assertNotNull(loop.devicePacket);
+        assertEquals(0L, session.getBlockedRequests());
+        proxy.handleDnsRequest(buildDnsQueryPacket(childHost));
+        assertBlockedResponse(loop.devicePacket);
+        proxy.handleDnsRequest(buildDnsQueryPacket(childHost));
+        assertEquals(2L, session.getBlockedRequests());
     }
 
     @Test

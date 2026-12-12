@@ -64,7 +64,7 @@ public class SourceCheckpointOwnershipInstrumentedTest {
         List<HostsSource> baseline = dao.getAll();
         main(() -> {
             owner = new HostsSourcesViewModel(app) {
-                @Override boolean isVpnTunnelEstablished() { return tunnel; }
+                @Override protected boolean isVpnTunnelEstablished() { return tunnel; }
             };
             owner.onSourcesChanged(baseline);
             owner.observeAutomaticWork(null, false, null);

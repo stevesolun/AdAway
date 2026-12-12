@@ -148,6 +148,31 @@ public class SourceHttpPolicyTest {
     }
 
     @Test
+    public void sensitiveHeadersStayOnTheSameOriginOnly() throws IOException {
+        List<String> headers = Arrays.asList("Authorization", "Proxy-Authorization", "Cookie", "Host");
+        for (String target : Arrays.asList("https://source.test:8443/list", "https://cdn.test/list")) {
+            List<Request> seen = new ArrayList<>();
+            OkHttpClient client = fakeClient(null, chain -> {
+                Request request = chain.request();
+                seen.add(request);
+                if (seen.size() == 1) return response(request, 302, "/next");
+                if (seen.size() == 2) return response(request, 302, target);
+                return response(request, 200, null);
+            });
+            Request.Builder start = new Request.Builder().url(START);
+            for (String name : headers) start.header(name, "fixture");
+            try (Response result = client.newCall(start.build()).execute()) {
+                assertEquals(200, result.code());
+            }
+            assertEquals(3, seen.size());
+            for (String name : headers) {
+                assertEquals(name, "fixture", seen.get(1).header(name));
+                assertNull(name, seen.get(2).header(name));
+            }
+        }
+    }
+
+    @Test
     public void deniedInitialUrlOrRedirectNeverReachesTheFakeTransport() {
         for (String method : Arrays.asList("GET", "HEAD")) {
             for (String target : Arrays.asList("http://other.test/list", "https://192.0.2.1/list",

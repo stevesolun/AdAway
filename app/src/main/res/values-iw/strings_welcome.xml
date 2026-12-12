@@ -13,10 +13,13 @@
     <string name="onboarding_root_title">מצב שורש</string>
     <string name="onboarding_root_desc">עדכון קובץ hosts של המערכת במכשיר עם גישת שורש.</string>
     <string name="onboarding_start_button">הפעלת ההגנה</string>
+    <string name="onboarding_pause_before_switch">יש לכבות את ההגנה במסך הבית לפני החלפת שיטת החסימה.</string>
     <string name="onboarding_method_selected">נבחר</string>
     <string name="onboarding_method_not_selected">לא נבחר</string>
     <string name="onboarding_vpn_denied_title">לא ניתנה הרשאה לחיבור VPN</string>
     <string name="onboarding_vpn_denied_description">ההגנה כבויה. כדי לנסות שוב יש לבחור ב־VPN מקומי וללחוץ על הפעלת ההגנה.</string>
+    <string name="welcome_vpn_alwayson_title">חיבור VPN אחר מוגדר לפעול תמיד</string>
+    <string name="welcome_vpn_alwayson_description">כל עוד ההגדרה הזו פעילה, AdAway לא יכולה לבקש אישור לחיבור VPN. יש לכבות אותה בהגדרות החיבור האחר ולנסות שוב.</string>
     <string name="welcome_vpn_alwayson_settings_action">פתיחת הגדרות VPN</string>
 
 

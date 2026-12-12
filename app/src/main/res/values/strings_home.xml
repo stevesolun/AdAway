@@ -6,8 +6,16 @@
     <string name="allowed_hosts_label">Allowed</string>
     <string name="redirect_hosts_label">Redirected</string>
     <string name="home_count_zero">0</string>
+    <string name="home_session_blocks">DNS requests blocked this session: %1$s</string>
+    <string name="home_rule_counts">Filter rules</string>
+    <string name="home_check_domain">Check a domain</string>
+    <string name="home_external_unavailable">No app is available to open this page.</string>
+    <string name="home_subscriptions_preparing">FilterLists subscribing: Preparing…</string>
+    <string name="home_subscription_progress">FilterLists subscribing: %1$d/%2$d (%3$d%%)</string>
+    <string name="home_schedule_progress">Scheduled update: %1$d/%2$d (%3$d%%)</string>
     <string name="home_protection_status_active">Protection active</string>
     <string name="home_protection_status_inactive">Protection off</string>
+    <string name="home_protection_status_after_upgrade">Protection stopped during the update. Turn on ad blocking to resume.</string>
     <string name="home_protection_status_vpn_waiting">VPN enabled; waiting for network</string>
     <string name="home_protection_status_vpn_disconnected">VPN enabled; not connected</string>
     <string name="home_protection_control">Ad blocking</string>
@@ -48,10 +56,10 @@
     <string name="adblock_pause_button_description">Pause/resume ad blocking</string>
     <string name="scheduled_update_task_label">Scheduled: %1$s</string>
     <string name="update_progress_percent">%1$.1f%% Complete</string>
-    <string name="update_progress_with_rules">%1$.1f%% Complete - %2$,d accepted rules</string>
+    <string name="update_progress_with_rules">%1$.1f%% complete - Rules accepted: %2$,d</string>
     <string name="update_progress_finalizing">Finalizing protection</string>
-    <string name="update_progress_finalizing_with_rules">Finalizing protection - %1$,d accepted rules</string>
-    <string name="update_progress_complete">Protection updated</string>
+    <string name="update_progress_finalizing_with_rules">Finalizing protection - Rules accepted: %1$,d</string>
+    <string name="update_progress_complete">Filter lists updated</string>
     <string name="update_progress_stopped">Update stopped</string>
 
     <!-- Leak status card -->

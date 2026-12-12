@@ -156,7 +156,37 @@ public class UxDeviceMatrixTest {
             int listId = navId == R.id.nav_discover ? R.id.filterlistsRecyclerView : R.id.hosts_sources_list;
             assertPopulatedList(scenario, listId, name);
         }
-        captureAfterIdle(scenario, name);
+        captureAfterIdle(scenario, name, activity -> {
+            if (navId == R.id.nav_sources) {
+                assertAddAboveContent(activity, R.id.hosts_sources_add, R.id.hosts_sources_list);
+            } else if (navId == R.id.nav_discover && requestedLocale != null) {
+                RecyclerView list = activity.findViewById(R.id.filterlistsRecyclerView);
+                RecyclerView.ViewHolder first = list.findViewHolderForAdapterPosition(0);
+                assertTrue("Seeded DNS list must be visible", first != null);
+                String disclosure = activity.getString(R.string.filter_support_dns);
+                TextView description = first.itemView.findViewById(R.id.filterlistsItemDesc);
+                assertTrue("Row must use localized DNS support details",
+                        description.getText().toString().endsWith(disclosure));
+                assertTrue("Accessibility must describe the same support limits",
+                        first.itemView.getContentDescription().toString().contains(disclosure));
+                if ("he".equals(requestedLocale.getLanguage()) || "iw".equals(requestedLocale.getLanguage())) {
+                    assertTrue("The Hebrew disclosure must not fall back to English", disclosure.contains("\u05e9\u05de\u05d5\u05ea"));
+                }
+            }
+        });
+    }
+
+    private static void assertAddAboveContent(Activity activity, int actionId, int contentId) {
+        View add = activity.findViewById(actionId);
+        Rect action = new Rect();
+        Rect content = new Rect();
+        assertTrue("Add must be a visible toolbar action", add != null && add.isShown()
+                && add.isEnabled() && add.isClickable() && add.getGlobalVisibleRect(action));
+        assertTrue("Add must have an accessibility label", add.getContentDescription() != null
+                && add.getContentDescription().length() > 0);
+        assertTrue(activity.findViewById(contentId).getGlobalVisibleRect(content));
+        assertTrue("Add must not cover the list: " + action + " / " + content,
+                action.bottom <= content.top);
     }
 
     private void assertPopulatedList(ActivityScenario<HomeActivity> scenario, int id, String name) {
@@ -191,7 +221,11 @@ public class UxDeviceMatrixTest {
     private <T extends Activity> void captureActivity(Class<T> activityClass, String name)
             throws IOException {
         try (ActivityScenario<T> scenario = ActivityScenario.launch(activityClass)) {
-            captureAfterIdle(scenario, name);
+            captureAfterIdle(scenario, name, activity -> {
+                if (activity instanceof ListsActivity) {
+                    assertAddAboveContent(activity, R.id.lists_add, R.id.lists_view_pager);
+                }
+            });
         }
     }
 

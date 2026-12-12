@@ -169,8 +169,8 @@ public class SecurityHardeningTest {
     @Test
     public void atk30_bootAndRootDoNotStartDormantWebServer() throws IOException {
         Path app = appDir();
-        String bootReceiver = readUtf8(app.resolve("src/main/java/org/adaway/broadcast/BootReceiver.java"));
-        String rootModel = readUtf8(app.resolve("src/main/java/org/adaway/model/root/RootModel.java"));
+        String bootReceiver = readUtf8(app.resolve("src/main/kotlin/org/adaway/broadcast/BootReceiver.kt"));
+        String rootModel = readUtf8(app.resolve("src/main/kotlin/org/adaway/model/root/RootModel.kt"));
 
         assertFalse("BootReceiver must not restart the dormant webserver.",
                 bootReceiver.contains("WebServerUtils.startWebServer"));
@@ -181,7 +181,7 @@ public class SecurityHardeningTest {
     @Test
     public void atk32_rootTcpdumpCaptureDisabledUntilMaintainedReplacementExists() throws IOException {
         String tcpdumpUtils = readUtf8(
-                appDir().resolve("src/main/java/org/adaway/model/root/TcpdumpUtils.java"));
+                appDir().resolve("src/main/kotlin/org/adaway/model/root/TcpdumpUtils.kt"));
 
         assertTrue("Old root tcpdump capture must stay disabled in production code.",
                 tcpdumpUtils.contains("TCPDUMP_CAPTURE_ENABLED = false"));
@@ -294,7 +294,7 @@ public class SecurityHardeningTest {
     public void atk32_vpnBypassRequiresExplicitCompatibilityPreference() throws IOException {
         Path app = appDir();
         String vpnBuilder = readUtf8(
-                app.resolve("src/main/java/org/adaway/vpn/worker/VpnBuilder.java"));
+                app.resolve("src/main/kotlin/org/adaway/vpn/worker/VpnBuilder.kt"));
         String preferences = readUtf8(app.resolve("src/main/res/values/preferences.xml"));
         String vpnPreferences = readUtf8(app.resolve("src/main/res/xml/preferences_vpn.xml"));
         int preferenceCheckIndex = vpnBuilder.indexOf("getVpnAllowAppBypass(service)");
@@ -338,10 +338,10 @@ public class SecurityHardeningTest {
     @Test
     public void atk32_homeLeakStateRequiresEstablishedAdAwayTunnel() throws IOException {
         Path app = appDir();
-        String vpnService = readUtf8(app.resolve("src/main/java/org/adaway/vpn/VpnService.java"));
+        String vpnService = readUtf8(app.resolve("src/main/kotlin/org/adaway/vpn/VpnService.kt"));
         String vpnControls = readUtf8(
-                app.resolve("src/main/java/org/adaway/vpn/VpnServiceControls.java"));
-        String leakStatus = readUtf8(app.resolve("src/main/java/org/adaway/ui/home/LeakStatus.java"));
+                app.resolve("src/main/kotlin/org/adaway/vpn/VpnServiceControls.kt"));
+        String leakStatus = readUtf8(app.resolve("src/main/kotlin/org/adaway/ui/home/LeakStatus.kt"));
         String homeStrings = readUtf8(app.resolve("src/main/res/values/strings_home.xml"));
 
         assertTrue("VPN startup must persist STARTING before the tunnel is established.",
@@ -353,7 +353,7 @@ public class SecurityHardeningTest {
         assertTrue("Established tunnel check must require the post-establish RUNNING state.",
                 vpnControls.contains("status == RUNNING"));
         assertTrue("Established tunnel check must reject foreign VPN owners on supported Android versions.",
-                vpnControls.contains("getOwnerUid() == context.getApplicationInfo().uid"));
+                vpnControls.contains("networkCapabilities.ownerUid == context.applicationInfo.uid"));
         assertTrue("Unreadable Private DNS state must be treated as a leak risk.",
                 leakStatus.contains("isPrivateDnsUnknown() || isPrivateDnsActive()"));
         assertTrue("Encrypted-DNS copy must disclose partial DoH coverage.",
@@ -1077,9 +1077,9 @@ public class SecurityHardeningTest {
         String manifest = readUtf8(app.resolve("src/main/AndroidManifest.xml"));
         String directManifest = readUtf8(app.resolve("src/directRelease/AndroidManifest.xml"));
         String receiver = readUtf8(
-                app.resolve("src/main/java/org/adaway/model/update/ApkDownloadReceiver.java"));
+                app.resolve("src/main/kotlin/org/adaway/model/update/ApkDownloadReceiver.kt"));
         String updateModel = readUtf8(
-                app.resolve("src/main/java/org/adaway/model/update/UpdateModel.java"));
+                app.resolve("src/main/kotlin/org/adaway/model/update/UpdateModel.kt"));
 
         assertFalse("Normal builds must not declare the APK installer permission.",
                 manifest.contains("android.permission.REQUEST_INSTALL_PACKAGES"));
@@ -1105,25 +1105,29 @@ public class SecurityHardeningTest {
         assertTrue("APK receiver must route users to system install-source settings.",
                 receiver.contains("Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES"));
         int permissionGuard = receiver.indexOf("if (!canRequestPackageInstalls(context))");
-        int installIntent = receiver.indexOf("new Intent(ACTION_INSTALL_PACKAGE)");
+        int installIntent = receiver.indexOf("val install = Intent(ACTION_INSTALL_PACKAGE)");
         assertTrue("APK receiver must only launch ACTION_INSTALL_PACKAGE after the permission check.",
                 permissionGuard >= 0 && installIntent > permissionGuard);
         String permissionDeniedBranch = receiver.substring(permissionGuard, installIntent);
         assertTrue("Permission denial must route to settings and return before installing.",
                 permissionDeniedBranch.contains("Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES") &&
-                        permissionDeniedBranch.contains("return;"));
+                        permissionDeniedBranch.stripTrailing().endsWith("return\n        }"));
         assertTrue("App self-update must be limited to the AdAway-signed direct APK store.",
                 updateModel.contains("getStore() == ADAWAY"));
         assertTrue("Manifest download must refuse non-AdAway stores before network access.",
-                updateModel.indexOf("if (!canSelfUpdate())")
-                        < updateModel.indexOf("HttpUrl httpUrl"));
+                updateModel.contains("canCheckForUpdates(): Boolean = canSelfUpdate() && versionInfo.isValid()"));
+        int feedGuard = updateModel.indexOf("if (!canCheckForUpdates()) return CheckResult(InstallState.IDLE)");
+        assertTrue("Do not resolve the release or download a manifest without authorization.",
+                feedGuard >= 0 && feedGuard < updateModel.indexOf("findReleaseManifest(true)")
+                        && feedGuard < updateModel.indexOf("val httpUrl = source.url"));
         assertTrue("Manifest payload distribution must be validated against the request.",
-                updateModel.contains("new Manifest(") &&
-                        updateModel.contains("channel,") &&
+                updateModel.contains("val verified = Manifest(") &&
+                        updateModel.contains("source.channel,") &&
                         updateModel.contains("store.getName()"));
+        int update = updateModel.indexOf("fun update(): Long");
+        int guard = updateModel.indexOf("if (!canSelfUpdate()) return -1L", update);
         assertTrue("Update download must refuse non-AdAway stores before reading cached manifest.",
-                updateModel.indexOf("public long update()") < updateModel.lastIndexOf(
-                        "if (!canSelfUpdate())"));
+                update >= 0 && guard > update && guard < updateModel.indexOf("this.manifest.value", update));
     }
 
     @Test
@@ -1341,14 +1345,26 @@ public class SecurityHardeningTest {
     @Test
     public void atk34_updateModelClearsAndRejectsExpiredCachedManifest() throws IOException {
         String updateModel = readUtf8(
-                appDir().resolve("src/main/java/org/adaway/model/update/UpdateModel.java"));
+                appDir().resolve("src/main/kotlin/org/adaway/model/update/UpdateModel.kt"));
 
+        int reset = updateModel.indexOf("state.requiresCheck()) {");
+        int clear = updateModel.indexOf("manifest.value = checked", reset);
+        int publish = updateModel.indexOf("installState.value = state", reset);
         assertTrue("Failed or invalid manifest checks must clear cached manifest state.",
-                updateModel.contains("this.manifest.postValue(null);"));
-        assertTrue("Update downloads must re-check cached manifest expiry.",
-                updateModel.contains("manifest.isExpired()"));
+                updateModel.contains("val manifest: Manifest? = null") &&
+                        updateModel.contains("return CheckResult(InstallState.CHECK_FAILED)") &&
+                        updateModel.contains("transition(result.state, result.manifest)") &&
+                        reset >= 0 && clear > reset && publish > clear);
+        assertTrue("Manual and UI downloads must both reserve a verified offer first.",
+                updateModel.contains("val token = reserveDownload(null)") &&
+                        updateModel.contains("val token = reserveDownload(offer)"));
+        int update = updateModel.indexOf("private fun reserveDownload(");
+        int expired = updateModel.indexOf("if (manifest.isExpired())", update);
+        int reject = updateModel.indexOf("setInstallState(InstallState.METADATA_EXPIRED)", expired);
+        int stop = updateModel.indexOf("return -1L", reject);
         assertTrue("Expired cached manifests must not enqueue downloads.",
-                updateModel.contains("return -1;"));
+                update >= 0 && expired > update && reject > expired && stop > reject &&
+                        stop < updateModel.indexOf("setInstallState(InstallState.DOWNLOADING)", update));
     }
 
     @Test
@@ -1381,11 +1397,15 @@ public class SecurityHardeningTest {
         assertTrue("Connected test CI must verify the created AVD is visible before launch.",
                 workflow.contains("avd-list-after-create.txt") &&
                         workflow.contains("grep -Fxq \"adaway-api34\""));
+        int connected = workflow.indexOf("- name: Run connected Android tests");
+        int startup = workflow.indexOf("- name: Check minified startup", connected);
+        assertTrue("Instrumentation must run before the minified startup check.",
+                connected >= 0 && startup > connected);
+        String instrument = workflow.substring(connected, startup);
         assertTrue("Connected test CI must bound instrumentation separately.",
-                workflow.contains("Run connected Android tests") &&
-                        workflow.contains("timeout-minutes: 25"));
+                instrument.contains("timeout-minutes: 40\n"));
         assertTrue("Android CI must run connected androidTest.",
-                workflow.contains(
+                instrument.contains(
                         ":app:connectedDebugAndroidTest --dependency-verification=strict --stacktrace"));
         assertTrue("Connected test CI must retain logcat and test reports on failure.",
                 workflow.contains("Upload connected test artifacts") &&
@@ -1568,8 +1588,8 @@ public class SecurityHardeningTest {
                 boundaryScript.contains("MIT\\s+terms"));
         assertTrue("License boundary check must keep GPL blocker detection explicit.",
                 boundaryScript.contains("GNU General Public License"));
-        assertTrue("License boundary check must inspect packaged GPL-derived app code.",
-                boundaryScript.contains("app/src/main/java"));
+        assertTrue("License boundary must inspect packaged Kotlin and any future Java sources.",
+                boundaryScript.contains("app/src/main/kotlin") && boundaryScript.contains("app/src/main/java"));
         assertTrue("License boundary check must inspect docs where legal wording drifts.",
                 boundaryScript.contains("\"docs\""));
         assertTrue("License boundary check must inspect changelog release text.",
@@ -1659,6 +1679,8 @@ public class SecurityHardeningTest {
                     "Current package remains GPL-derived and is not MIT.\n");
             writeUtf8(fixture.resolve("app/src/main/java/GplBlocker.java"),
                     "/* GNU General Public License */\n");
+            writeUtf8(fixture.resolve("app/src/main/kotlin/VpnBlocker.kt"),
+                    "/* Derived from AdBuster */\n");
             writeUtf8(fixture.resolve("docs/release.md"),
                     "This fork is released under MIT.\n");
             writeUtf8(fixture.resolve("CHANGELOG.md"),
@@ -1701,9 +1723,8 @@ public class SecurityHardeningTest {
                     result.stderr.contains("metadata"));
             assertTrue("Top-level Resources MIT claim must be scanned.",
                     result.stderr.contains("Resources"));
-            assertTrue("GPL blocker details must be retained.",
-                    result.stderr.contains("GplBlocker.java") ||
-                            result.stderr.contains("LICENSE.md"));
+            assertTrue("The report must name both source blockers, not only the root license.",
+                    result.stderr.contains("GplBlocker.java") && result.stderr.contains("VpnBlocker.kt"));
         } finally {
             deleteRecursively(fixture);
         }
@@ -1788,7 +1809,9 @@ public class SecurityHardeningTest {
             writeUtf8(sbom, "{\n" +
                     "  \"bomFormat\": \"CycloneDX\",\n" +
                     "  \"components\": [\n" +
-                    "    {\"group\": \"net.java.dev.jna\", \"name\": \"jna\", \"version\": \"5.3.1\"}\n" +
+                    "    {\"group\": \"net.java.dev.jna\", \"name\": \"jna\", \"version\": \"5.3.1\"},\n" +
+                    "    {\"group\": \"org.jetbrains.kotlin\", \"name\": \"kotlin-stdlib\", \"version\": \"2.2.21\"},\n" +
+                    "    {\"group\": \"org.jetbrains.kotlinx\", \"name\": \"kotlinx-coroutines-core-jvm\", \"version\": \"1.7.3\"}\n" +
                     "  ]\n" +
                     "}\n");
 
@@ -1805,6 +1828,8 @@ public class SecurityHardeningTest {
                     result.stderr.contains("assets/localhost-2410.key"));
             assertTrue("Failure must report missing JNA notice coverage.",
                     result.stderr.contains("SBOM dependency missing THIRD_PARTY_LICENSES.md notice: JNA"));
+            assertTrue(result.stderr.contains("SBOM dependency missing THIRD_PARTY_LICENSES.md notice: Kotlin standard library"));
+            assertTrue(result.stderr.contains("SBOM dependency missing THIRD_PARTY_LICENSES.md notice: Kotlin coroutines"));
         } finally {
             deleteRecursively(fixture);
         }
@@ -1870,11 +1895,11 @@ public class SecurityHardeningTest {
     public void atk36_periodicUpdateSchedulersUseReplaceablePolicy() throws IOException {
         Path app = appDir();
         String sourceUpdateService = readUtf8(
-                app.resolve("src/main/java/org/adaway/model/source/SourceUpdateService.java"));
+                app.resolve("src/main/kotlin/org/adaway/model/source/SourceUpdateService.kt"));
         String apkUpdateService = readUtf8(
-                app.resolve("src/main/java/org/adaway/model/update/ApkUpdateService.java"));
+                app.resolve("src/main/kotlin/org/adaway/model/update/ApkUpdateService.kt"));
         String filterSetUpdateService = readUtf8(
-                app.resolve("src/main/java/org/adaway/ui/hosts/FilterSetUpdateService.java"));
+                app.resolve("src/main/kotlin/org/adaway/ui/hosts/FilterSetUpdateService.kt"));
 
         assertFalse("Hosts update preference sync must not preserve stale periodic work.",
                 sourceUpdateService.contains("enqueueWork(context, KEEP"));

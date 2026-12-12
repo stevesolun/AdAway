@@ -87,6 +87,10 @@
     <string name="filterlists_import">Import from FilterLists.com</string>
     <string name="filterlists_subscribe_all">Subscribe to all</string>
     <string name="filterlists_subscribe_selected">Subscribe selected</string>
+    <plurals name="filterlists_clear_selection">
+        <item quantity="one">%1$d list selected. Clear selection</item>
+        <item quantity="other">%1$d lists selected. Clear selection</item>
+    </plurals>
     <string name="filterlists_unsubscribe_selected">Unsubscribe selected</string>
     <string name="filterlists_subscribe_all_options">Subscribe all</string>
     <string name="filterlists_unsubscribe_all_options">Unsubscribe all</string>
@@ -96,15 +100,19 @@
     <string name="filterlists_confirm_subscribe_filtered_message">DNS-safe lists selected: %1$d. Lists that require a browser will be skipped.</string>
     <string name="filterlists_confirm_subscribe_all_action">Subscribe</string>
     <string name="filterlists_confirm_unsubscribe_all_title">Remove all FilterLists sources?</string>
-    <string name="filterlists_confirm_unsubscribe_all_message">This removes every source imported from FilterLists.com. Existing protection changes after the next update.</string>
+    <string name="filterlists_confirm_unsubscribe_all_message">Remove every FilterLists.com subscription and its downloaded rules? Custom sources are kept.</string>
     <string name="filterlists_confirm_unsubscribe_all_action">Remove all</string>
     <string name="filterlists_confirm_unsubscribe_filtered_title">Unsubscribe selected FilterLists sources?</string>
-    <string name="filterlists_confirm_unsubscribe_filtered_message">This removes selected FilterLists.com sources. Existing protection changes after the next update.</string>
+    <string name="filterlists_confirm_unsubscribe_filtered_message">Remove the selected FilterLists.com subscriptions and their downloaded rules? Other sources are kept.</string>
     <string name="filterlists_confirm_unsubscribe_filtered_action">Unsubscribe selected</string>
     <string name="filterlists_subscribe_all_cancelled">FilterLists subscription cancelled</string>
     <string name="filterlists_subscribe_all_stopping">Stopping FilterLists subscription…</string>
     <string name="filterlists_subscribe_all_done_summary">Added %1$d | Already %2$d | No URL %3$d | Unsupported %4$d</string>
     <string name="filterlists_subscribe_all_cancelled_summary">Cancelled | Added %1$d | Already %2$d | No URL %3$d | Unsupported %4$d</string>
+    <plurals name="filterlists_subscription_conflicts">
+        <item quantity="one">%1$d list skipped due to a conflict</item>
+        <item quantity="other">%1$d lists skipped due to conflicts</item>
+    </plurals>
     <string name="filterlists_subscribe_all_review_summary">%1$s | Review: %2$s</string>
     <string name="filterlists_review_last_run">Review details</string>
     <string name="filterlists_retry_last_run">Retry no URL</string>
@@ -147,6 +155,8 @@
     <string name="filterlists_no_direct_download_url">No direct download URL for this list</string>
     <string name="filterlists_resolve_url_failed">Failed to resolve list URL</string>
     <string name="filterlists_update_subscription_failed">Failed to update subscription</string>
+    <string name="filterlists_selection_changed">Subscriptions changed. Review your selection and try again.</string>
+    <string name="filterlists_rebuild_failed">Sources removed. Apply again to refresh protection.</string>
     <string name="filterlists_running_in_background">Running in background…</string>
     <string name="filterlists_syntax_fallback">Syntax %1$d</string>
     <string name="filterlists_retry">Retry</string>
@@ -181,6 +191,8 @@
     <string name="filter_source_toggle_description">Toggle %1$s source</string>
     <string name="filter_source_update_action">Update %1$s</string>
     <string name="filter_source_download_error">Download failed: %1$s</string>
+    <string name="filter_source_no_dns_rules">No usable DNS rules found. Choose a hosts file or a list of domains.</string>
+    <string name="filter_source_previous_rules">No usable DNS rules found. Previous rules were kept. To stop using them, disable this list and apply the change.</string>
 
     <!-- Warnings -->
 
@@ -192,7 +204,7 @@
     <string name="discover_quick_start">Quick start:</string>
 
     <string name="filter_preset_safe">Safe Mode</string>
-    <string name="filter_preset_safe_desc">Essential ad &amp; malware blocking. Won\'t break anything.</string>
+    <string name="filter_preset_safe_desc">A small set of ad and malware lists. Some sites may still be affected.</string>
     <string name="filter_preset_balanced">Balanced Mode</string>
     <string name="filter_preset_balanced_desc">Ads, malware, basic privacy, crypto miners.</string>
     <string name="filter_preset_aggressive">Aggressive Mode</string>

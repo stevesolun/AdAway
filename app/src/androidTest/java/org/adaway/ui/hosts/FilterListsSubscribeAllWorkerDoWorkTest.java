@@ -10,6 +10,7 @@ import static org.adaway.ui.hosts.FilterListsSubscribeAllWorker.OUTPUT_SUBSCRIBE
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.NotificationManager;
@@ -76,6 +77,9 @@ public class FilterListsSubscribeAllWorkerDoWorkTest extends DbTest {
 
     @Test
     public void doWork_subscribesAllWithFakeDirectoryClientAndEnqueuesUpdateOnce() {
+        externalHostSource.setFilterListId(11);
+        externalHostSource.setFilterListSelectedUrl(externalHostSource.getUrl());
+        hostsSourceDao.update(externalHostSource);
         dependencies.directoryClient.summaries.add(summary(10, "New safe", "Safe hosts",
                 new int[]{1}, new int[]{7}, new int[]{2}));
         dependencies.directoryClient.summaries.add(summary(11, "Existing", new int[]{1}));
@@ -131,6 +135,30 @@ public class FilterListsSubscribeAllWorkerDoWorkTest extends DbTest {
         assertEquals("https://new.test/hosts.txt", source.getFilterListSelectedUrl());
         assertEquals(1, dependencies.enqueueUpdateNowCount);
         assertFalse(dependencies.directoryClient.requestedDetailIds.contains(12));
+    }
+
+    @Test
+    public void doWork_manualUrlCollisionDoesNotClaimOwnershipOrScheduleDownloads() {
+        externalHostSource.setEnabled(false);
+        hostsSourceDao.update(externalHostSource);
+        dependencies.directoryClient.summaries.add(summary(11, "Alias", new int[]{1}));
+        dependencies.directoryClient.details.put(11, details(11, "Alias", externalHostSource.getUrl()));
+
+        ListenableWorker.Result result = runWorker();
+
+        assertTrue(result instanceof ListenableWorker.Result.Success);
+        Data output = ((ListenableWorker.Result.Success) result).getOutputData();
+        assertEquals(0, output.getInt(OUTPUT_SUBSCRIBED, -1));
+        assertEquals(0, output.getInt(OUTPUT_ALREADY, -1));
+        assertEquals(1, output.getInt(FilterListsSubscribeAllWorker.OUTPUT_CONFLICTS, -1));
+        assertEquals(1, output.getInt(OUTPUT_REVIEW_COUNT, -1));
+        assertTrue(prefs.getString(FilterListsSubscribeAllWorker.KEY_LAST_RUN_OUTCOMES, "")
+                .startsWith("SKIPPED_CONFLICT\t11\tAlias\t"));
+        assertEquals(0, dependencies.enqueueUpdateNowCount);
+        assertEquals(1, hostsSourceDao.getAll().size());
+        HostsSource original = hostsSourceDao.getById(EXTERNAL_SOURCE_ID).orElseThrow();
+        assertFalse(original.isEnabled());
+        assertNull(original.getFilterListId());
     }
 
     @Test
@@ -279,7 +307,7 @@ public class FilterListsSubscribeAllWorkerDoWorkTest extends DbTest {
 
         @Override
         public FilterListsSubscribeAllWorker.SubscribeAllRecorder createRecorder(Context context) {
-            return FilterListsSubscribeAllWorker.SubscribeAllRecorder.create(hostsSourceDao);
+            return FilterListsSubscribeAllWorker.SubscribeAllRecorder.create(db);
         }
 
         @Override

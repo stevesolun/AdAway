@@ -1,5 +1,6 @@
 package org.adaway.model.source;
 
+import org.adaway.R;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -36,6 +37,21 @@ public class FilterListCompatibilityTest {
     }
 
     @Test
+    public void directoryDoesNotOfferDownloadsOfArchivesOrWebPagesWithQueries() {
+        for (String path : new String[]{"list.ZIP?download=1", "index.html#hosts",
+                "list%2Eapk?raw=1", "repo/%62lob/main/list.txt", "hosts.pdf/?raw=1"}) {
+            assertFalse(path, FilterListCompatibility.isUsableDownloadUrl("https://example.com/" + path));
+        }
+    }
+
+    @Test
+    public void directoryKeepsRawTextWhenOnlyTheQueryLooksLikeAnArchiveOrWebPage() {
+        assertTrue(FilterListCompatibility.isUsableDownloadUrl(
+                "https://example.com/hosts.txt?ref=/blob/archive.zip"));
+        assertTrue(FilterListCompatibility.isUsableDownloadUrl("https://example.com/hosts.txt#help.htm"));
+    }
+
+    @Test
     public void isUsableDownloadUrl_rejectsNonRawOrBinaryUrls() {
         assertFalse(FilterListCompatibility.isUsableDownloadUrl(null));
         assertFalse(FilterListCompatibility.isUsableDownloadUrl("http://example.com/hosts.txt"));
@@ -49,24 +65,20 @@ public class FilterListCompatibilityTest {
     public void capabilitySummaryDisclosesSafeAndSkippedSemantics() {
         assertEquals("DNS-safe: exact hosts and plain domains",
                 FilterListCompatibility.rowSummary(new int[]{1, 2}));
-        assertTrue(FilterListCompatibility.capabilitySummary(new int[]{1, 2})
-                .contains("Supported: exact hosts and plain domain entries"));
-        assertTrue(FilterListCompatibility.capabilitySummary(new int[]{1, 2})
-                .contains("not claimed"));
+        assertEquals(R.string.filter_support_dns,
+                FilterListCompatibility.disclosure(new int[]{1, 2}).getDetail());
 
         assertEquals("Limited support: browser semantics skipped",
                 FilterListCompatibility.rowSummary(new int[]{3}));
-        assertTrue(FilterListCompatibility.capabilitySummary(new int[]{3})
-                .contains("Domain extraction only"));
-        assertTrue(FilterListCompatibility.capabilitySummary(new int[]{3})
-                .contains("Exceptions"));
-        assertTrue(FilterListCompatibility.capabilitySummary(new int[]{3})
-                .contains("unsafe-to-flatten"));
+        assertEquals(R.string.filter_support_domains,
+                FilterListCompatibility.disclosure(new int[]{3}).getDetail());
 
         assertEquals("Limited support: unknown syntax",
                 FilterListCompatibility.rowSummary(null));
-        assertTrue(FilterListCompatibility.capabilitySummary(null)
-                .contains("Unknown syntax"));
+        assertEquals(R.string.filter_support_unknown,
+                FilterListCompatibility.disclosure(null).getDetail());
+        assertEquals(FilterListCompatibility.Disclosure.UNKNOWN,
+                FilterListCompatibility.disclosure(new int[0]));
     }
 
     @Test

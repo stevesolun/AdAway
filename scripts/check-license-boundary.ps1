@@ -27,6 +27,7 @@ $claimPaths = @(
 $blockerPaths = @(
     "LICENSE.md",
     "app/src/main/java",
+    "app/src/main/kotlin",
     "app/src/main/res",
     "Resources",
     "THIRD_PARTY_LICENSES.md"
@@ -41,6 +42,7 @@ $sourceRoots = @(
     "settings.gradle",
     "app/src/main/assets",
     "app/src/main/java",
+    "app/src/main/kotlin",
     "app/src/main/res",
     "tcpdump"
 )
@@ -488,6 +490,8 @@ function Test-SbomNoticeCoverage(
         @{ Match = { param($c) "$($c.group)" -match "^androidx\." }; Notice = "Android Jetpack / AndroidX"; Label = "AndroidX" },
         @{ Match = { param($c) "$($c.group):$($c.name)" -match "^dnsjava:dnsjava$" }; Notice = "dnsjava"; Label = "dnsjava" },
         @{ Match = { param($c) "$($c.group)" -match "^com\.google\.guava$" }; Notice = "Guava"; Label = "Guava" },
+        @{ Match = { param($c) "$($c.group):$($c.name)" -match "^org\.jetbrains\.kotlin:kotlin-stdlib" }; Notice = "Kotlin standard library"; Label = "Kotlin standard library" },
+        @{ Match = { param($c) "$($c.group):$($c.name)" -match "^org\.jetbrains\.kotlinx:kotlinx-coroutines-" }; Notice = "kotlinx\.coroutines"; Label = "Kotlin coroutines" },
         @{ Match = { param($c) "$($c.group)" -match "^com\.github\.topjohnwu\.libsu$" }; Notice = "libsu"; Label = "libsu" },
         @{ Match = { param($c) "$($c.group)" -match "^com\.google\.android\.material$" }; Notice = "Material Components"; Label = "Material Components" },
         @{ Match = { param($c) "$($c.group)" -match "^com\.squareup\.okhttp3$" }; Notice = "OkHttp"; Label = "OkHttp" },

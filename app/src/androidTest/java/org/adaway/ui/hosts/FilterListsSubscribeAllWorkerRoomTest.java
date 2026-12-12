@@ -38,7 +38,7 @@ public class FilterListsSubscribeAllWorkerRoomTest extends DbTest {
     @Test
     public void subscribeAllRecorder_writesCompatibleSourcesAndReturnsExactCounts() {
         FilterListsSubscribeAllWorker.SubscribeAllRecorder recorder =
-                FilterListsSubscribeAllWorker.SubscribeAllRecorder.create(hostsSourceDao);
+                FilterListsSubscribeAllWorker.SubscribeAllRecorder.create(db);
 
         recorder.accept(77, "New safe", new int[]{1}, new int[]{7}, new int[]{2},
                 "https://new.test/hosts.txt");
@@ -86,7 +86,7 @@ public class FilterListsSubscribeAllWorkerRoomTest extends DbTest {
         AtomicBoolean cancelNotificationCalled = new AtomicBoolean(false);
         try {
             FilterListsSubscribeAllWorker.SubscribeAllRecorder recorder =
-                    FilterListsSubscribeAllWorker.SubscribeAllRecorder.create(hostsSourceDao);
+                    FilterListsSubscribeAllWorker.SubscribeAllRecorder.create(db);
             recorder.accept(88, "Pending safe", new int[]{1}, new int[]{7}, new int[]{2},
                     "https://pending.test/hosts.txt");
 

@@ -15,10 +15,13 @@
 package org.adaway.vpn.dns
 
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import com.google.common.net.InetAddresses
 import org.adaway.AdAwayApplication
 import org.adaway.db.entity.ListType
+import org.adaway.util.SourceHttpPolicy
 import org.adaway.model.vpn.VpnModel
+import org.adaway.vpn.VpnSession
 import org.pcap4j.packet.IpPacket
 import org.pcap4j.packet.IpSelector
 import org.pcap4j.packet.IpV4Packet
@@ -43,18 +46,22 @@ import java.net.Inet6Address
 import java.util.function.Consumer
 
 /** Handles UDP DNS packets on the VPN worker's event loop. */
-class DnsPacketProxy(
+class DnsPacketProxy @JvmOverloads constructor(
     private val eventLoop: EventLoop,
     private val dnsServerMapper: DnsServerMapper,
+    private val session: VpnSession? = null,
+    private val isActive: () -> Boolean = { true },
+    private val onUpstreamResponse: () -> Unit = {},
 ) {
     private var vpnModel: VpnModel? = null
 
     fun initialize(context: Context) {
-        vpnModel = (context.applicationContext as AdAwayApplication).adBlockModel as VpnModel
+        vpnModel = (context.applicationContext as AdAwayApplication).getAdBlockModel() as VpnModel
     }
 
     @Throws(IOException::class)
     fun handleDnsRequest(packetData: ByteArray) {
+        if (!isActive()) return
         // A missing rules model is not an allow decision.
         val model = vpnModel ?: return
         val ip = try {
@@ -80,15 +87,33 @@ class DnsPacketProxy(
         val query = parseMessage(bytes) ?: return
         if (!isStandardQuery(query)) return
         val host = query.question.name.toString(true).lowercase()
-        val entry = model.getEntry(host) ?: return
+        val entry = try {
+            model.getEntry(host)
+        } catch (_: SQLiteException) {
+            // Fail only this request. A subsequent query can retry without stalling the poll thread.
+            null
+        }
+        // A database read can outlive the tunnel, even after its thread was interrupted.
+        if (!isActive()) return
+        if (entry == null) {
+            val failure = createResponse(query).apply { header.rcode = Rcode.SERVFAIL }
+            handleDnsResponse(ip, failure.toWire())
+            return
+        }
         when (entry.type) {
-            ListType.BLOCKED -> handleDnsResponse(ip, createBlockedResponse(query).toWire())
+            ListType.BLOCKED -> {
+                handleDnsResponse(ip, createBlockedResponse(query).toWire())
+                session?.recordBlock()
+            }
             ListType.REDIRECTED -> handleDnsResponse(
                 ip, createRedirectResponse(query, entry.redirection).toWire()
             )
             ListType.ALLOWED -> {
                 eventLoop.forwardPacket(DatagramPacket(bytes, bytes.size, server, port)) { data ->
-                    if (isMatchingResponse(query, data)) handleDnsResponse(ip, data)
+                    if (isActive() && isMatchingResponse(query, data)) {
+                        onUpstreamResponse()
+                        handleDnsResponse(ip, data)
+                    }
                 }
             }
         }
@@ -151,16 +176,18 @@ class DnsPacketProxy(
         fun isStandardQuery(query: Message): Boolean =
             !query.header.getFlag(Flags.QR.toInt()) &&
                 query.header.opcode == Opcode.QUERY &&
-                query.header.getCount(Section.QUESTION) == 1
+                // dnsjava can retain the advertised count after a truncated question.
+                query.header.getCount(Section.QUESTION) == 1 && query.question != null
 
         @JvmStatic
         fun isMatchingResponse(query: Message, data: ByteArray): Boolean {
+            val question = query.question ?: return false
             val response = parseMessage(data) ?: return false
             return response.header.getFlag(Flags.QR.toInt()) &&
                 response.header.id == query.header.id &&
                 response.header.opcode == query.header.opcode &&
                 response.header.getCount(Section.QUESTION) == 1 &&
-                response.question == query.question
+                response.question == question
         }
 
         // Copy only the question and request flags, never client answers or authentication.
@@ -184,6 +211,10 @@ class DnsPacketProxy(
                 // Only parse IP literals. Never resolve a redirect via the system resolver.
                 InetAddresses.forString(requireNotNull(redirection))
             } catch (_: IllegalArgumentException) {
+                null
+            }
+            // A database created by an earlier version may already contain a private target.
+            if (address == null || !SourceHttpPolicy.isPublic(address.address)) {
                 response.header.rcode = Rcode.SERVFAIL
                 return response
             }

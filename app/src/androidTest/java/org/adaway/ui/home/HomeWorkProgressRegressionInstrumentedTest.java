@@ -56,7 +56,8 @@ public class HomeWorkProgressRegressionInstrumentedTest {
             for (WorkInfo.State terminal : Arrays.asList(WorkInfo.State.SUCCEEDED,
                     WorkInfo.State.FAILED, WorkInfo.State.CANCELLED)) {
                 scheduled(work(id, WorkInfo.State.RUNNING, false, 2, 4));
-                assertProgress("Scheduled update: 2/4 (50%)", false);
+                assertProgress(text.getContext().getString(R.string.home_schedule_progress,
+                        2, 4, 50), false);
                 scheduled(work(id, terminal, false, 4, 4));
                 assertHidden();
             }
@@ -76,13 +77,16 @@ public class HomeWorkProgressRegressionInstrumentedTest {
                 }
                 subscribed(work(subscribe, WorkInfo.State.RUNNING, true, 1, 2));
                 scheduled(work(schedule, WorkInfo.State.RUNNING, false, 2, 4));
-                assertProgress("FilterLists subscribing: 1/2 (50%)", true);
+                assertProgress(text.getContext().getString(R.string.home_subscription_progress,
+                        1, 2, 50), true);
 
                 subscribed(work(subscribe, WorkInfo.State.SUCCEEDED, true, 2, 2));
-                assertProgress("Scheduled update: 2/4 (50%)", false);
+                assertProgress(text.getContext().getString(R.string.home_schedule_progress,
+                        2, 4, 50), false);
                 subscribed(work(subscribe, WorkInfo.State.RUNNING, true, 1, 2));
                 scheduled(work(schedule, WorkInfo.State.CANCELLED, false, 2, 4));
-                assertProgress("FilterLists subscribing: 1/2 (50%)", true);
+                assertProgress(text.getContext().getString(R.string.home_subscription_progress,
+                        1, 2, 50), true);
                 subscribed(work(subscribe, WorkInfo.State.FAILED, true, 1, 2));
                 assertHidden();
             }
@@ -97,10 +101,10 @@ public class HomeWorkProgressRegressionInstrumentedTest {
             scheduled(work(id, WorkInfo.State.ENQUEUED, false, 0, 0));
             assertHidden();
             subscribed(work(UUID.randomUUID(), WorkInfo.State.ENQUEUED, true, 0, 0));
-            assertProgress("FilterLists subscribing: Preparing\u2026", true);
+            assertProgress(text.getContext().getString(R.string.home_subscriptions_preparing), true);
             assertTrue(this.bar.isIndeterminate());
             this.fragment.updateScheduledUpdateProgress(Collections.emptyList());
-            assertProgress("FilterLists subscribing: Preparing\u2026", true);
+            assertProgress(text.getContext().getString(R.string.home_subscriptions_preparing), true);
             this.fragment.updateFilterListsSubscribeAllProgress(null);
             assertHidden();
         });
@@ -113,12 +117,14 @@ public class HomeWorkProgressRegressionInstrumentedTest {
             this.fragment.updateFilterListsSubscribeAllProgress(Arrays.asList(
                     work(UUID.randomUUID(), WorkInfo.State.SUCCEEDED, true, 4, 4),
                     work(UUID.randomUUID(), WorkInfo.State.ENQUEUED, true, 0, 0), running));
-            assertProgress("FilterLists subscribing: 2/4 (50%)", true);
+            assertProgress(text.getContext().getString(R.string.home_subscription_progress,
+                        2, 4, 50), true);
             this.fragment.updateFilterListsSubscribeAllProgress(Collections.emptyList());
             this.fragment.updateScheduledUpdateProgress(Arrays.asList(
                     work(UUID.randomUUID(), WorkInfo.State.SUCCEEDED, false, 4, 4),
                     work(UUID.randomUUID(), WorkInfo.State.RUNNING, false, 2, 4)));
-            assertProgress("Scheduled update: 2/4 (50%)", false);
+            assertProgress(text.getContext().getString(R.string.home_schedule_progress,
+                        2, 4, 50), false);
         });
     }
 
@@ -131,13 +137,13 @@ public class HomeWorkProgressRegressionInstrumentedTest {
                 UUID id = UUID.randomUUID();
                 deliver(work(id, WorkInfo.State.RUNNING, subscribing, 3, 4), subscribing);
                 deliver(work(id, WorkInfo.State.RUNNING, subscribing, 1, 4), subscribing);
-                String prefix = subscribing ? "FilterLists subscribing: " : "Scheduled update: ";
-                assertProgress(prefix + "3/4 (75%)", subscribing);
+                int format = subscribing ? R.string.home_subscription_progress : R.string.home_schedule_progress;
+                assertProgress(text.getContext().getString(format, 3, 4, 75), subscribing);
                 deliver(work(id, WorkInfo.State.RUNNING, subscribing, 1, 5), subscribing);
-                assertProgress(prefix + "1/5 (20%)", subscribing);
+                assertProgress(text.getContext().getString(format, 1, 5, 20), subscribing);
                 deliver(work(UUID.randomUUID(), WorkInfo.State.RUNNING, subscribing, 0, 5),
                         subscribing);
-                assertProgress(prefix + "0/5 (0%)", subscribing);
+                assertProgress(text.getContext().getString(format, 0, 5, 0), subscribing);
             }
         });
     }
@@ -150,11 +156,13 @@ public class HomeWorkProgressRegressionInstrumentedTest {
             Data restarted = work(id, WorkInfo.State.RUNNING, false, 0, 4).getProgress();
             scheduled(new WorkInfo(id, WorkInfo.State.RUNNING, Collections.emptySet(),
                     Data.EMPTY, restarted, 1, 0));
-            assertProgress("Scheduled update: 0/4 (0%)", false);
+            assertProgress(text.getContext().getString(R.string.home_schedule_progress,
+                        0, 4, 0), false);
             scheduled(work(id, WorkInfo.State.RUNNING, false, 3, 4));
             scheduled(new WorkInfo(id, WorkInfo.State.RUNNING, Collections.emptySet(),
                     Data.EMPTY, restarted, 0, 1));
-            assertProgress("Scheduled update: 0/4 (0%)", false);
+            assertProgress(text.getContext().getString(R.string.home_schedule_progress,
+                        0, 4, 0), false);
         });
     }
 

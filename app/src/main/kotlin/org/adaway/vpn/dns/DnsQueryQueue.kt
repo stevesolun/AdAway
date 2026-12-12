@@ -72,8 +72,8 @@ class DnsQueryQueue internal constructor(
         }
     }
 
-    private companion object {
-        const val DNS_MAXIMUM_WAITING = 1024
-        const val DNS_TIMEOUT_SEC = 10L
+    companion object {
+        private const val DNS_MAXIMUM_WAITING = 1024
+        internal const val DNS_TIMEOUT_SEC = 10L
     }
 }

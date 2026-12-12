@@ -251,8 +251,7 @@ public class FilterListsBulkUiInstrumentedTest {
 
         @Override
         public FilterListsSubscribeAllWorker.SubscribeAllRecorder createRecorder(Context ignored) {
-            return FilterListsSubscribeAllWorker.SubscribeAllRecorder.create(
-                    AppDatabase.getInstance(context).hostsSourceDao());
+            return FilterListsSubscribeAllWorker.SubscribeAllRecorder.create(AppDatabase.getInstance(context));
         }
 
         @Override

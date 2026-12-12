@@ -21,6 +21,7 @@ import static org.adaway.db.Migrations.MIGRATION_28_29;
 import static org.adaway.db.Migrations.MIGRATION_29_30;
 import static org.adaway.db.Migrations.MIGRATION_30_31;
 import static org.adaway.db.Migrations.MIGRATION_31_32;
+import static org.adaway.db.Migrations.MIGRATION_32_33;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -615,6 +616,45 @@ public class MigrationTest {
         assertTrue(hasIndex(db, "index_root_host_entries_stage_reverse_host"));
         assertEquals("reverse_host,type,source_id,generation",
                 indexColumns(db, "index_root_host_entries_stage_reverse_host"));
+    }
+
+    @Test
+    public void migration32To33_onlyMarksCachedSubscriptionsForReparse() throws Exception {
+        try (SupportSQLiteDatabase db = helper.createDatabase(TEST_DB, 32)) {
+            db.execSQL("INSERT OR REPLACE INTO hosts_meta (id, active_generation) VALUES (0, 7)");
+            String[] urls = {"content://org.adaway/user/hosts", "https://example.test/current",
+                    "https://example.test/disabled", "content://provider/allow",
+                    "https://example.test/empty", "https://example.test/staged"};
+            for (int i = 0; i < urls.length; i++) {
+                int id = i + 1;
+                int count = id >= 5 ? 0 : 1;
+                db.execSQL("INSERT INTO hosts_sources (id, label, url, enabled, allowEnabled, " +
+                        "redirectEnabled, size, skipped_count, active_rule_count, blocked_count, " +
+                        "blocked_exact_count, allowed_count, redirected_count, filter_list_compatibility_score, " +
+                        "last_modified_local, last_modified_online, entityTag) " +
+                        "VALUES (?, 'Test', ?, ?, ?, 0, ?, 3, ?, 0, 0, 0, 0, 0, 123, 123, 'retained')",
+                        new Object[]{id, urls[i], id == 3 ? 0 : 1, id == 4 ? 1 : 0, count, count});
+                if (id == 5) continue;
+                db.execSQL("INSERT INTO hosts_lists " +
+                        "(host, type, kind, enabled, source_id, generation) VALUES (?, ?, 0, 1, ?, ?)",
+                        new Object[]{"rule-" + id + ".example", id == 4 ? 1 : 0, id, id == 6 ? 8 : 7});
+            }
+            db.execSQL("INSERT INTO root_host_entries_stage (host, type, source_id, generation) " +
+                    "VALUES ('rule-2.example', 0, 2, 7)");
+        }
+        try (SupportSQLiteDatabase db = helper.runMigrationsAndValidate(TEST_DB, 33, true, MIGRATION_32_33)) {
+            assertEquals(3, queryInt(db, "SELECT COUNT(*) FROM hosts_sources " +
+                    "WHERE id IN (2,3,4) AND last_modified_local IS NULL AND size = 1 AND active_rule_count = 1"));
+            assertEquals(3, queryInt(db, "SELECT COUNT(*) FROM hosts_sources " +
+                    "WHERE id IN (1,5,6) AND last_modified_local = 123"));
+            assertEquals(6, queryInt(db, "SELECT COUNT(*) FROM hosts_sources WHERE entityTag = 'retained' " +
+                    "AND last_modified_online = 123 AND skipped_count = 3"));
+            assertEquals(0, queryInt(db, "SELECT enabled FROM hosts_sources WHERE id = 3"));
+            assertEquals(1, queryInt(db, "SELECT allowEnabled FROM hosts_sources WHERE id = 4"));
+            assertEquals(5, queryInt(db, "SELECT COUNT(*) FROM hosts_lists"));
+            assertEquals(1, queryInt(db, "SELECT COUNT(*) FROM root_host_entries_stage"));
+            assertEquals(7, queryInt(db, "SELECT active_generation FROM hosts_meta WHERE id = 0"));
+        }
     }
 
     private static int queryInt(SupportSQLiteDatabase db, String sql) {

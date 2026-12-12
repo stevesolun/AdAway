@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <!-- %1$s is the full hostname or wildcard. Android announces the checked state. -->
+    <string name="lists_block_rule_label">Block rule for %1$s</string>
+    <string name="lists_allow_rule_label">Allow rule for %1$s</string>
+    <string name="lists_redirect_rule_label">Redirect rule for %1$s</string>
+</resources>

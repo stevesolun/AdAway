@@ -7,6 +7,7 @@ import static org.junit.Assert.assertTrue;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.view.View;
 
@@ -27,6 +28,7 @@ import org.adaway.model.source.FilterListsDirectoryApi;
 import org.adaway.testing.InstrumentedTestState;
 import org.adaway.ui.discover.DiscoverFilterListsFragment;
 import org.adaway.ui.home.HomeActivity;
+import org.adaway.util.AppExecutors;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.After;
@@ -87,6 +89,69 @@ public class FilterListsLargeScopeUiInstrumentedTest {
         if (manager != null) manager.cancel(42);
         InstrumentedTestState.resetForPassiveRootUi(context, "tear down large recovery scopes");
         recorderDatabase.close();
+    }
+
+    @Test(timeout = 60_000)
+    public void delayedCancelledLedgerRefreshesVisibleRecoveryWithoutAnotherWorkEvent() throws Exception {
+        try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
+            seedDirectory();
+            scenario.onActivity(activity -> activity.getSupportFragmentManager().beginTransaction()
+                    .replace(R.id.nav_fragment_container, new DiscoverFilterListsFragment()).commitNow());
+            waitForUi(scenario, activity -> {
+                RecyclerView rows = activity.findViewById(R.id.filterlistsRecyclerView);
+                return rows != null && rows.getAdapter() != null && rows.getAdapter().getItemCount() == COUNT
+                        && activity.findViewById(R.id.filterlistsRetryLastRunButton).isShown();
+            });
+            // WorkManager may already have delivered its final CANCELLED event. The late
+            // worker changes recovery from missing URLs to one browser-only list.
+            FilterListsSubscribeAllWorker.SubscribeAllRecorder recorder = dependencies.createRecorder(context);
+            recorder.accept(17, "Browser only", new int[]{3}, null);
+            recorder.flush();
+            assertEquals(Collections.singleton("17"), recorder.copyUnsupportedIds());
+            FilterListsSubscribeAllWorker.persistLastRunOutcomes(prefs, recorder, true);
+            waitForUi(scenario, activity ->
+                    !activity.findViewById(R.id.filterlistsRetryLastRunButton).isShown()
+                    && activity.findViewById(R.id.filterlistsReviewUnsupportedButton).isShown());
+        }
+    }
+
+    @Test(timeout = 60_000)
+    public void cancelDuringSlowPreparationAfterRotationNeverStartsTheRetry() throws Exception {
+        try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
+            seedDirectory();
+            scenario.onActivity(activity -> activity.navigateTo(R.id.nav_discover));
+            waitForUi(scenario, activity -> {
+                View button = activity.findViewById(R.id.filterlistsRetryLastRunButton);
+                return button != null && button.isShown() && button.isEnabled();
+            });
+            dependencies.holdPreparation = true;
+            scenario.onActivity(activity ->
+                    activity.findViewById(R.id.filterlistsRetryLastRunButton).performClick());
+            assertTrue(dependencies.preparing.await(5, TimeUnit.SECONDS));
+            assertTrue("Scope persistence must never block the UI", !dependencies.mainThread);
+            scenario.recreate();
+            waitForUi(scenario, activity -> {
+                View cancel = activity.findViewById(R.id.filterlistsCancelBulkButton);
+                return cancel != null && cancel.isShown() && cancel.isEnabled();
+            });
+            scenario.onActivity(activity -> activity.findViewById(R.id.filterlistsCancelBulkButton).performClick());
+            dependencies.proceed.countDown();
+            CountDownLatch drained = new CountDownLatch(1);
+            AppExecutors.getInstance().diskIO().execute(drained::countDown);
+            assertTrue(drained.await(10, TimeUnit.SECONDS));
+            waitForUi(scenario, activity -> {
+                View retry = activity.findViewById(R.id.filterlistsRetryLastRunButton);
+                return retry != null && retry.isShown() && retry.isEnabled();
+            });
+            assertEquals(1L, dependencies.started.getCount());
+            assertTrue("Cancelled preparation must not enqueue anything",
+                    WorkManager.getInstance(context).getWorkInfosForUniqueWork(
+                            FilterListsSubscribeAllWorker.UNIQUE_WORK_NAME).get(5, TimeUnit.SECONDS).isEmpty());
+            assertEquals(COUNT, FilterListsSubscribeAllWorker.readStoredIds(prefs,
+                    FilterListsSubscribeAllWorker.KEY_LAST_RUN_NO_URL_IDS).length);
+        } finally {
+            dependencies.proceed.countDown();
+        }
     }
 
     @Test
@@ -209,12 +274,16 @@ public class FilterListsLargeScopeUiInstrumentedTest {
     private final class FakeDependencies implements FilterListsSubscribeAllWorker.Dependencies,
             FilterListsSubscribeAllWorker.DirectoryClient {
         final List<FilterListsDirectoryApi.ListSummary> summaries = new ArrayList<>();
+        final CountDownLatch preparing = new CountDownLatch(1);
+        final CountDownLatch proceed = new CountDownLatch(1);
+        volatile boolean mainThread;
+        volatile boolean holdPreparation;
         final CountDownLatch started = new CountDownLatch(1);
         final CountDownLatch release = new CountDownLatch(1);
 
         @Override
         public FilterListsSubscribeAllWorker.SubscribeAllRecorder createRecorder(Context context) {
-            return FilterListsSubscribeAllWorker.SubscribeAllRecorder.create(hostsSourceDao);
+            return FilterListsSubscribeAllWorker.SubscribeAllRecorder.create(recorderDatabase);
         }
 
         @Override
@@ -224,6 +293,17 @@ public class FilterListsLargeScopeUiInstrumentedTest {
 
         @Override
         public SharedPreferences getCachePreferences(Context context) {
+            if (holdPreparation) {
+                holdPreparation = false;
+                mainThread = Looper.myLooper() == Looper.getMainLooper();
+                preparing.countDown();
+                try {
+                    if (!mainThread) assertTrue(proceed.await(30, TimeUnit.SECONDS));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(interrupted);
+                }
+            }
             return prefs;
         }
 

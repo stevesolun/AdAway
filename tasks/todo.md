@@ -15,7 +15,7 @@
 
 Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
 
-### Kotlin migration: VPN DNS engine, 2026-12-12
+### Kotlin migration: Android application, 2026-12-12
 
 Target: migrate the app-owned Android production code in `app/src/main` to Kotlin
 in independently tested steps. Do not rewrite third-party libraries, generated
@@ -28,15 +28,25 @@ code, native tools or release scripts to hit a language quota.
 - [x] Compare the Java and Kotlin builds on the same emulator and run the JVM,
   Android VPN, build, lint and repository checks. See the
   [DNS results and limits](audit-2026-11-25/deep-signoff/kotlin-dns.md).
-- [ ] Migrate the remaining VPN worker, model, service and network lifecycle;
+- [x] Migrate the remaining VPN worker, model, service and network lifecycle;
   preserve consent, cache invalidation, reconnect and descriptor ownership.
-- [ ] Move Home and filter management to Kotlin by feature, then remaining
+- [x] Move Home and filter management to Kotlin by feature, then remaining
   screens, settings, application wiring, receivers and utilities. Retain
   accessibility, selection, retry, rotation and saved-state tests.
-- [ ] Migrate import, backup, updater and remaining models independently of
+- [x] Migrate import, backup, updater and remaining models independently of
   storage. Keep signing, parsing and cancellation checks passing.
-- [ ] Migrate Room entities and DAOs with Kotlin-aware processing. Compare
-  generated schemas and prove upgrade and rollback compatibility before release.
+- [x] Migrate Room entities and DAOs using KSP. Verify the version 32 identity
+  for debug, release and directRelease and exercise the existing migration chain.
+- [x] Reproduce browser rules blocking entire sites. Fix mixed block and allow
+  lists, reject wildcard redirects and keep previous rules on unsupported input.
+  Test the data-only Room 32 to 33 migration and full-body retry on Android 14.
+- [x] Run both five-million-line VPN imports, plus local export without root.
+  [Migration report](audit-2026-11-25/deep-signoff/kotlin-android.md).
+- [x] Verify [signed 12b to 14b upgrade](audit-2026-11-25/deep-signoff/galaxy-install-review.md#revised-signed-14b).
+  Preserved VPN choice, personal rules and disabled sources; checked fresh DNS
+  decisions after manual resume and adding and removing an exception.
+- [ ] Validate the integrated beta through protected CI and verify the
+  independently downloaded release artifacts.
 
 ### Galaxy installation and non-root VPN, 2026-12-12
 
@@ -46,6 +56,8 @@ code, native tools or release scripts to hit a language quota.
   binaries in the [Galaxy review](audit-2026-11-25/deep-signoff/galaxy-install-review.md).
 - [x] Test 13b signed upgrade and fresh install, explicit consent and recovery,
   URL failure and retry, DNS on/off controls, and live tunnel checks.
+- [x] Repeat with 14b, including ESET file and app scans, the corrected
+  completion bar, a custom list and the rule preview with protection off.
 - [ ] S25-AV-001: resolve the actual Galaxy warning. No emulator scan closes it.
 - [ ] Complete release-matched physical smoke, UX review and protected release
   verification. 13b is a local test build only.

@@ -1,6 +1,40 @@
 # Changelog
 
-## Unreleased
+## 13.5.14b
+
+Android beta. [Migration, validation and limits](tasks/audit-2026-11-25/deep-signoff/kotlin-android.md).
+Upgrade over a matching signed installation. Do not disable device protection
+if a security warning interrupts download or installation.
+
+- Skip browser-only rules instead of blocking or allowing an entire site.
+  Keep valid DNS rules from mixed lists and reject wildcard redirects.
+- After upgrading, open the menu in **Sources** and choose **Update all and
+  apply protection** to recheck cached filters. If a list has no usable DNS
+  rules, previous rules stay active. To remove them, disable the list and
+  apply the change.
+- Keep manual URL sources separate from catalog subscriptions. Preserve open
+  Add options on rotation and keep the last rule accessible above Apply.
+- Import a local file on Save without waiting for a network connection. Picking
+  the same document again refreshes it after Android revokes file access.
+- Apply the unmetered-network preference to scheduled filter sets without
+  turning on disabled jobs. Reusing a deleted set name starts fresh.
+- Show redirect destinations and overridden rules in Domain Checker. Distinguish
+  the rule preview from a live connection and incomplete app scans from scans
+  with no matches.
+- Clear finished filter progress on Home even during database cleanup, without
+  hiding a newer update.
+- Reject nonpublic DNS redirect destinations, including old private rules.
+  Keep personal rules when adding or removing a temporary exception.
+- Prepare large filter selections in the background. Keep recovery actions
+  current on cancellation, and preserve successful single-list lookups on retry.
+- Keep Android's update checks off the UI thread. Allow retry after a stalled
+  download request or verification and discard late results from old requests.
+- Separate VPN permission recovery from download retry. Preserve valid imports
+  while waiting for the user to start protection.
+- Migrate app-owned Android production code to Kotlin, keep the existing Room
+  schema, and skip unnecessary root export work during VPN-only imports.
+- Keep private backup contents and file paths out of failure logs. Recover from
+  unavailable Android file pickers and notification settings.
 
 - Request VPN consent only after **Start protection**. The chooser explains local DNS filtering and the effect on other VPNs in English and Hebrew.
 - Keep preset feedback above the bottom navigation.

@@ -15,12 +15,12 @@ public class CrashSurfaceHardeningTest {
 
     @Test
     public void bootReceiverRequestsUserRecoveryWithoutStartingAnActivityOrVpn() throws IOException {
-        String source = read("app/src/main/java/org/adaway/broadcast/BootRestoreController.java");
+        String source = read("app/src/main/kotlin/org/adaway/broadcast/BootRestoreController.kt");
         int permissionBranch = source.indexOf("if (prepareIntent != null)");
-        int requestNotification = source.indexOf("this.mVpnGateway.requestPermissionNotification(context);",
+        int requestNotification = source.indexOf("vpnGateway.requestPermissionNotification(context)",
                 permissionBranch);
-        int returnAfterPermissionRequest = source.indexOf("return;", requestNotification);
-        int startVpnService = source.indexOf("this.mVpnGateway.start(context);",
+        int returnAfterPermissionRequest = source.indexOf("return", requestNotification);
+        int startVpnService = source.indexOf("vpnGateway.start(context)",
                 returnAfterPermissionRequest);
 
         assertTrue("Missing consent must offer user-initiated recovery.",
@@ -34,10 +34,10 @@ public class CrashSurfaceHardeningTest {
 
     @Test
     public void apkDownloadReceiverContainsInstallerIntentExceptionGuards() throws IOException {
-        String source = read("app/src/main/java/org/adaway/model/update/ApkDownloadReceiver.java");
+        String source = read("app/src/main/kotlin/org/adaway/model/update/ApkDownloadReceiver.kt");
 
         assertTrue("Updater must check installer/settings handlers before startActivity.",
-                source.contains("resolveActivity(context.getPackageManager())"));
+                source.contains("resolveActivity(context.packageManager)"));
         assertTrue("Updater must contain missing Activity handlers.",
                 source.contains("ActivityNotFoundException"));
         assertTrue("Updater must contain installer permission/security failures.",
@@ -46,7 +46,7 @@ public class CrashSurfaceHardeningTest {
 
     @Test
     public void updateViewModelGuardsUnavailableDownloadCursorAndColumns() throws IOException {
-        String source = read("app/src/main/java/org/adaway/ui/update/UpdateViewModel.java");
+        String source = read("app/src/main/kotlin/org/adaway/ui/update/UpdateViewModel.kt");
 
         assertTrue("Progress tracking must handle a missing DownloadManager service.",
                 source.contains("downloadManager == null"));
@@ -61,27 +61,28 @@ public class CrashSurfaceHardeningTest {
 
     @Test
     public void quickSettingsTileToleratesMissingTileHandle() throws IOException {
-        String source = read("app/src/main/java/org/adaway/tile/AdBlockingTileService.java");
+        String source = read("app/src/main/kotlin/org/adaway/tile/AdBlockingTileService.kt");
 
         assertTrue("Quick Settings tile updates must tolerate getQsTile() returning null.",
-                source.contains("Tile tile = getQsTile();") &&
-                        source.contains("if (tile == null)") &&
-                        source.indexOf("if (tile == null)")
-                                < source.indexOf("tile.setState"));
+                source.contains("val tile = qsTile ?: return") &&
+                        source.contains("tile.updateTile()") &&
+                        source.indexOf("val tile = qsTile ?: return")
+                                < source.indexOf("tile.state ="));
     }
 
     @Test
     public void moreGithubHelpLinkToleratesMissingExternalActivity() throws IOException {
-        String source = read("app/src/main/java/org/adaway/ui/more/MoreFragment.java");
+        String source = read("app/src/main/kotlin/org/adaway/ui/more/MoreFragment.kt");
 
         assertTrue("More GitHub/Help row must use a crash-safe external link helper.",
                 source.contains("openExternalUri(Uri.parse(GITHUB_URL))"));
         assertTrue("External links must check for an available Activity before launch.",
-                source.contains("resolveActivity(requireContext().getPackageManager())"));
+                source.contains("resolveActivity(requireContext().packageManager)"));
         assertTrue("External links must catch missing or blocked Activity launches.",
-                source.contains("ActivityNotFoundException | SecurityException"));
+                source.contains("catch (exception: ActivityNotFoundException)") &&
+                        source.contains("catch (exception: SecurityException)"));
         assertTrue("More GitHub/Help row must not directly start an unguarded ACTION_VIEW.",
-                !source.contains("startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_URL)))"));
+                !source.contains("startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_URL)))"));
     }
 
     private static String read(String relativePath) throws IOException {

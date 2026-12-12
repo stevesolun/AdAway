@@ -5,417 +5,344 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:paddingTop="24dp">
+    android:paddingTop="8dp">
 
-    <FrameLayout
-        android:id="@+id/headerFrameLayout"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:background="@drawable/bg_home_hero"
-        app:layout_constraintBottom_toBottomOf="@id/headerContentBottom"
-        app:layout_constraintEnd_toEndOf="parent"
+    <LinearLayout
+        android:id="@+id/homeOverview"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="16dp"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent" />
-
-    <TextView
-        android:id="@+id/versionTextView"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:layout_marginEnd="8dp"
-        android:minHeight="48dp"
-        android:gravity="end|center_vertical"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp"
-        android:textAlignment="viewEnd"
-        android:textAppearance="@style/TextAppearance.AppCompat.Medium"
-        android:textColor="@color/ui_text_secondary"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toTopOf="parent"
-        tools:text="Version" />
+        app:layout_constraintTop_toTopOf="parent">
 
-    <ImageView
-        android:id="@+id/logoImageView"
-        android:layout_width="72dp"
-        android:layout_height="72dp"
-        android:layout_marginTop="8dp"
-        android:layout_marginStart="16dp"
-        android:contentDescription="@string/app_logo"
-        app:layout_constraintStart_toStartOf="@+id/headerFrameLayout"
-        app:layout_constraintTop_toBottomOf="@id/versionTextView"
-        app:srcCompat="@drawable/icon_foreground_red" />
-
-    <TextView
-        android:id="@+id/appNameTextView"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="8dp"
-        android:layout_marginEnd="8dp"
-        android:text="@string/app_name"
-        android:textAppearance="@style/TextAppearance.AppCompat.Large"
-        android:textColor="@color/ui_text_primary"
-        android:textStyle="bold"
-        app:layout_constraintEnd_toEndOf="@+id/headerFrameLayout"
-        app:layout_constraintStart_toEndOf="@+id/logoImageView"
-        app:layout_constraintTop_toTopOf="@+id/logoImageView" />
-
-    <TextView
-        android:id="@+id/appDescriptionTextView"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="8dp"
-        android:layout_marginEnd="8dp"
-        android:layout_marginTop="4dp"
-        android:text="@string/app_description"
-        android:textAppearance="@style/TextAppearance.AppCompat.Medium"
-        android:textColor="@color/ui_text_secondary"
-        app:layout_constraintEnd_toEndOf="@+id/headerFrameLayout"
-        app:layout_constraintStart_toEndOf="@+id/logoImageView"
-        app:layout_constraintTop_toBottomOf="@+id/appNameTextView" />
-
-    <TextView
-        android:id="@+id/protectionStatusTextView"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="8dp"
-        android:layout_marginTop="4dp"
-        android:layout_marginEnd="8dp"
-        android:accessibilityLiveRegion="polite"
-        android:text="@string/home_protection_status_inactive"
-        android:textAppearance="@style/TextAppearance.AppCompat.Small"
-        android:textColor="@color/home_protection_off_text"
-        android:textStyle="bold"
-        app:layout_constraintEnd_toEndOf="@+id/headerFrameLayout"
-        app:layout_constraintStart_toEndOf="@+id/logoImageView"
-        app:layout_constraintTop_toBottomOf="@+id/appDescriptionTextView" />
-
-    <androidx.constraintlayout.widget.Barrier
-        android:id="@+id/headerContentBottom"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        app:barrierDirection="bottom"
-        app:constraint_referenced_ids="logoImageView,protectionStatusTextView" />
-
-    <com.google.android.material.card.MaterialCardView
-        android:id="@+id/blockedHostCardView"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="32dp"
-        android:layout_marginStart="16dp"
-        android:clickable="true"
-        android:focusable="true"
-        app:cardElevation="0dp"
-        app:cardCornerRadius="20dp"
-        app:cardBackgroundColor="@color/ui_glass"
-        app:strokeColor="@color/ui_glass_stroke"
-        app:strokeWidth="1dp"
-        app:contentPadding="16dp"
-        app:contentPaddingLeft="4dp"
-        app:contentPaddingRight="4dp"
-        app:layout_constraintEnd_toStartOf="@+id/badge1Space"
-        app:layout_constraintHorizontal_bias="0.5"
-        app:layout_constraintHorizontal_weight="1"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@+id/headerFrameLayout">
-
-        <androidx.appcompat.widget.LinearLayoutCompat
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:orientation="vertical">
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/logoImageView"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
+                android:contentDescription="@string/app_logo"
+                app:srcCompat="@drawable/icon_foreground_red" />
 
             <TextView
-                android:id="@+id/blockedHostCounterTextView"
+                android:id="@+id/appNameTextView"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center_horizontal"
-                android:layout_marginTop="8dp"
-                android:maxLines="1"
-                android:ellipsize="end"
-                android:textAppearance="@style/TextAppearance.AppCompat.Large"
+                android:text="@string/app_name"
                 android:textColor="@color/ui_text_primary"
-                android:textStyle="bold"
-                app:autoSizeTextType="uniform"
-                app:autoSizeMinTextSize="16sp"
-                app:autoSizeMaxTextSize="32sp"
-                app:autoSizeStepGranularity="1sp"
-                tools:text="100,000,000" />
+                android:textSize="21sp"
+                android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/blockedHostTextView"
-                android:layout_width="match_parent"
+                android:id="@+id/versionTextView"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center_horizontal"
-                android:gravity="center"
-                android:text="@string/blocked_hosts_label"
+                android:layout_weight="1"
+                android:minHeight="48dp"
+                android:background="?attr/selectableItemBackground"
+                android:gravity="end|center_vertical"
+                android:textAlignment="viewEnd"
+                android:paddingStart="8dp"
+                android:paddingEnd="4dp"
                 android:textColor="@color/ui_text_secondary"
-                android:textAllCaps="false"
-                android:letterSpacing="0.02"
-                android:maxLines="1"
-                android:textSize="12sp"
-                app:autoSizeTextType="uniform"
-                app:autoSizeMinTextSize="10sp"
-                app:autoSizeMaxTextSize="12sp"
-                app:autoSizeStepGranularity="1sp" />
+                android:textSize="14sp"
+                tools:text="13.5.14b" />
+        </LinearLayout>
 
-        </androidx.appcompat.widget.LinearLayoutCompat>
-
-    </com.google.android.material.card.MaterialCardView>
-
-    <androidx.cardview.widget.CardView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_centerInParent="true"
-        android:elevation="10dp"
-        android:shape="ring"
-        app:cardCornerRadius="75dp"
-        app:cardBackgroundColor="@color/blocked"
-        app:layout_constraintBottom_toTopOf="@+id/blockedHostCardView"
-        app:layout_constraintEnd_toEndOf="@+id/blockedHostCardView"
-        app:layout_constraintStart_toStartOf="@+id/blockedHostCardView"
-        app:layout_constraintTop_toTopOf="@+id/blockedHostCardView">
-
-        <ImageView
-            android:id="@+id/blockedHostImageView"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_margin="5dp"
-            android:contentDescription="@string/blocked_hosts_label"
-            android:elevation="15dp"
-            app:srcCompat="@drawable/baseline_block_24"
-            app:tint="@android:color/white" />
-    </androidx.cardview.widget.CardView>
-
-    <Space
-        android:id="@+id/badge1Space"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        app:layout_constraintBottom_toBottomOf="@+id/headerFrameLayout"
-        app:layout_constraintEnd_toStartOf="@id/allowedHostCardView"
-        app:layout_constraintHorizontal_weight="0.2"
-        app:layout_constraintStart_toEndOf="@id/blockedHostCardView"
-        app:layout_constraintTop_toBottomOf="@+id/headerFrameLayout" />
-
-    <com.google.android.material.card.MaterialCardView
-        android:id="@+id/allowedHostCardView"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="32dp"
-        android:clickable="true"
-        android:focusable="true"
-        app:cardElevation="0dp"
-        app:cardCornerRadius="20dp"
-        app:cardBackgroundColor="@color/ui_glass"
-        app:strokeColor="@color/ui_glass_stroke"
-        app:strokeWidth="1dp"
-        app:contentPadding="16dp"
-        app:contentPaddingLeft="4dp"
-        app:contentPaddingRight="4dp"
-        app:layout_constraintEnd_toStartOf="@+id/badge2Space"
-        app:layout_constraintHorizontal_bias="0.5"
-        app:layout_constraintHorizontal_weight="1"
-        app:layout_constraintStart_toEndOf="@+id/badge1Space"
-        app:layout_constraintTop_toBottomOf="@+id/headerFrameLayout">
-
-        <androidx.appcompat.widget.LinearLayoutCompat
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:orientation="vertical">
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
             <TextView
-                android:id="@+id/allowedHostCounterTextView"
+                android:id="@+id/protectionStatusTextView"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="12dp"
+                android:layout_weight="1"
+                android:accessibilityLiveRegion="polite"
+                android:labelFor="@id/protectionSwitch"
+                android:text="@string/home_protection_status_inactive"
+                android:textColor="@color/home_protection_off_text"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/protectionSwitch"
+                android:saveEnabled="false"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center_horizontal"
-                android:layout_marginTop="8dp"
-                android:text="@string/home_count_zero"
-                android:maxLines="1"
-                android:ellipsize="end"
-                android:textAppearance="@style/TextAppearance.AppCompat.Large"
-                android:textColor="@color/ui_text_primary"
-                android:textStyle="bold"
-                app:autoSizeTextType="uniform"
-                app:autoSizeMinTextSize="16sp"
-                app:autoSizeMaxTextSize="32sp"
-                app:autoSizeStepGranularity="1sp"
-                tools:text="25" />
+                android:minHeight="48dp"
+                android:minWidth="52dp"
+                android:contentDescription="@string/home_protection_control"
+                app:trackTint="@color/home_protection_track" />
+        </LinearLayout>
 
-            <TextView
-                android:id="@+id/allowedHostTextView"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_horizontal"
-                android:gravity="center"
-                android:text="@string/allowed_hosts_label"
-                android:textColor="@color/ui_text_secondary"
-                android:textAllCaps="false"
-                android:letterSpacing="0.02"
-                android:maxLines="1"
-                android:textSize="12sp"
-                app:autoSizeTextType="uniform"
-                app:autoSizeMinTextSize="10sp"
-                app:autoSizeMaxTextSize="12sp"
-                app:autoSizeStepGranularity="1sp" />
-
-        </androidx.appcompat.widget.LinearLayoutCompat>
-
-    </com.google.android.material.card.MaterialCardView>
-
-    <androidx.cardview.widget.CardView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_centerInParent="true"
-        android:elevation="10dp"
-        android:shape="ring"
-        app:cardCornerRadius="75dp"
-        app:cardBackgroundColor="@color/status_green"
-        app:layout_constraintBottom_toTopOf="@+id/allowedHostCardView"
-        app:layout_constraintEnd_toEndOf="@+id/allowedHostCardView"
-        app:layout_constraintStart_toStartOf="@+id/allowedHostCardView"
-        app:layout_constraintTop_toTopOf="@+id/allowedHostCardView">
-
-        <ImageView
-            android:id="@+id/allowedHostImageView"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_margin="5dp"
-            android:contentDescription="@string/allowed_hosts_label"
-            android:elevation="15dp"
-            app:srcCompat="@drawable/baseline_check_24"
-            app:tint="@android:color/white" />
-    </androidx.cardview.widget.CardView>
-
-    <Space
-        android:id="@+id/badge2Space"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        app:layout_constraintBottom_toBottomOf="@+id/headerFrameLayout"
-        app:layout_constraintEnd_toStartOf="@id/redirectHostCardView"
-        app:layout_constraintHorizontal_weight="0.2"
-        app:layout_constraintStart_toEndOf="@id/allowedHostCardView"
-        app:layout_constraintTop_toBottomOf="@+id/headerFrameLayout" />
-
-    <com.google.android.material.card.MaterialCardView
-        android:id="@+id/redirectHostCardView"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="32dp"
-        android:layout_marginEnd="16dp"
-        android:clickable="true"
-        android:focusable="true"
-        app:cardElevation="0dp"
-        app:cardCornerRadius="20dp"
-        app:cardBackgroundColor="@color/ui_glass"
-        app:strokeColor="@color/ui_glass_stroke"
-        app:strokeWidth="1dp"
-        app:contentPadding="16dp"
-        app:contentPaddingLeft="4dp"
-        app:contentPaddingRight="4dp"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintHorizontal_bias="0.5"
-        app:layout_constraintHorizontal_weight="1"
-        app:layout_constraintStart_toEndOf="@+id/badge2Space"
-        app:layout_constraintTop_toBottomOf="@+id/headerFrameLayout">
-
-        <androidx.appcompat.widget.LinearLayoutCompat
+        <TextView
+            android:id="@+id/sessionBlocks"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:orientation="vertical">
+            android:layout_height="wrap_content"
+            android:textColor="@color/ui_text_secondary"
+            android:textSize="14sp"
+            android:visibility="gone"
+            tools:text="DNS requests blocked this session: 23"
+            tools:visibility="visible" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:layout_marginBottom="4dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
 
             <TextView
-                android:id="@+id/redirectHostCounterTextView"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center_horizontal"
-                android:layout_marginTop="8dp"
-                android:text="@string/home_count_zero"
-                android:maxLines="1"
-                android:ellipsize="end"
-                android:textAppearance="@style/TextAppearance.AppCompat.Large"
+                android:layout_weight="2"
+                android:text="@string/home_rule_counts"
                 android:textColor="@color/ui_text_primary"
                 android:textStyle="bold"
-                app:autoSizeTextType="uniform"
-                app:autoSizeMinTextSize="16sp"
-                app:autoSizeMaxTextSize="32sp"
-                app:autoSizeStepGranularity="1sp"
-                tools:text="2" />
+                android:textSize="16sp" />
 
-            <TextView
-                android:id="@+id/redirectHostTextView"
-                android:layout_width="match_parent"
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/checkDomainButton"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center_horizontal"
-                android:gravity="center"
-                android:text="@string/redirect_hosts_label"
-                android:textColor="@color/ui_text_secondary"
+                android:layout_weight="3"
+                android:minHeight="48dp"
+                android:paddingHorizontal="4dp"
+                android:gravity="center_vertical|end"
+                android:text="@string/home_check_domain"
                 android:textAllCaps="false"
-                android:letterSpacing="0.02"
-                android:maxLines="1"
-                android:textSize="12sp"
-                app:autoSizeTextType="uniform"
-                app:autoSizeMinTextSize="10sp"
-                app:autoSizeMaxTextSize="12sp"
-                app:autoSizeStepGranularity="1sp" />
+                android:letterSpacing="0"
+                android:textColor="@color/ui_text_primary"
+                app:icon="@drawable/baseline_search_24"
+                app:iconGravity="textStart"
+                app:iconPadding="6dp"
+                app:iconSize="18dp"
+                app:iconTint="@color/ui_text_primary" />
+        </LinearLayout>
 
-        </androidx.appcompat.widget.LinearLayoutCompat>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
 
-    </com.google.android.material.card.MaterialCardView>
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/blockedHostCardView"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                app:cardBackgroundColor="@color/ui_glass"
+                app:cardCornerRadius="8dp"
+                app:cardElevation="0dp"
+                app:strokeColor="@color/ui_glass_stroke"
+                app:strokeWidth="1dp">
 
-    <androidx.cardview.widget.CardView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_centerInParent="true"
-        android:elevation="10dp"
-        android:shape="ring"
-        app:cardCornerRadius="75dp"
-        app:cardBackgroundColor="@color/redirected"
-        app:layout_constraintBottom_toTopOf="@+id/redirectHostCardView"
-        app:layout_constraintEnd_toEndOf="@+id/redirectHostCardView"
-        app:layout_constraintStart_toStartOf="@+id/redirectHostCardView"
-        app:layout_constraintTop_toTopOf="@+id/redirectHostCardView">
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="4dp"
+                    android:paddingVertical="12dp">
 
-        <ImageView
-            android:id="@+id/redirectHostImageView"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_margin="5dp"
-            android:contentDescription="@string/redirect_hosts_label"
-            android:elevation="15dp"
-            app:srcCompat="@drawable/baseline_compare_arrows_24"
-            app:tint="@android:color/white" />
-    </androidx.cardview.widget.CardView>
+                    <ImageView
+                        android:id="@+id/blockedHostImageView"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:importantForAccessibility="no"
+                        app:srcCompat="@drawable/baseline_block_24"
+                        app:tint="@color/home_protection_off_text" />
 
-    <com.google.android.material.materialswitch.MaterialSwitch
-        android:id="@+id/protectionSwitch"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="12dp"
-        android:minHeight="48dp"
-        android:paddingHorizontal="8dp"
-        android:text="@string/home_protection_control"
-        android:textColor="@color/ui_text_primary"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/allowedHostCardView" />
+                    <TextView
+                        android:id="@+id/blockedHostCounterTextView"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:textSize="22sp"
+                        android:textColor="@color/ui_text_primary"
+                        android:textStyle="bold"
+                        app:autoSizeTextType="uniform"
+                        app:autoSizeMinTextSize="12sp"
+                        app:autoSizeMaxTextSize="22sp"
+                        app:autoSizeStepGranularity="1sp"
+                        tools:text="87.7k" />
+
+                    <TextView
+                        android:id="@+id/blockedHostTextView"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:text="@string/blocked_hosts_label"
+                        android:textColor="@color/ui_text_secondary"
+                        android:textSize="12sp"
+                        app:autoSizeTextType="uniform"
+                        app:autoSizeMinTextSize="10sp"
+                        app:autoSizeMaxTextSize="12sp"
+                        app:autoSizeStepGranularity="1sp" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/allowedHostCardView"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_marginHorizontal="8dp"
+                android:clickable="true"
+                android:focusable="true"
+                app:cardBackgroundColor="@color/ui_glass"
+                app:cardCornerRadius="8dp"
+                app:cardElevation="0dp"
+                app:strokeColor="@color/ui_glass_stroke"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="4dp"
+                    android:paddingVertical="12dp">
+
+                    <ImageView
+                        android:id="@+id/allowedHostImageView"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:importantForAccessibility="no"
+                        app:srcCompat="@drawable/baseline_check_24"
+                        app:tint="@color/home_protection_on_text" />
+
+                    <TextView
+                        android:id="@+id/allowedHostCounterTextView"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:textSize="22sp"
+                        android:textColor="@color/ui_text_primary"
+                        android:textStyle="bold"
+                        app:autoSizeTextType="uniform"
+                        app:autoSizeMinTextSize="12sp"
+                        app:autoSizeMaxTextSize="22sp"
+                        app:autoSizeStepGranularity="1sp"
+                        tools:text="87.7k" />
+
+                    <TextView
+                        android:id="@+id/allowedHostTextView"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:text="@string/allowed_hosts_label"
+                        android:textColor="@color/ui_text_secondary"
+                        android:textSize="12sp"
+                        app:autoSizeTextType="uniform"
+                        app:autoSizeMinTextSize="10sp"
+                        app:autoSizeMaxTextSize="12sp"
+                        app:autoSizeStepGranularity="1sp" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/redirectHostCardView"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                app:cardBackgroundColor="@color/ui_glass"
+                app:cardCornerRadius="8dp"
+                app:cardElevation="0dp"
+                app:strokeColor="@color/ui_glass_stroke"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="4dp"
+                    android:paddingVertical="12dp">
+
+                    <ImageView
+                        android:id="@+id/redirectHostImageView"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:importantForAccessibility="no"
+                        app:srcCompat="@drawable/baseline_compare_arrows_24"
+                        app:tint="@color/home_redirect_icon" />
+
+                    <TextView
+                        android:id="@+id/redirectHostCounterTextView"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:textSize="22sp"
+                        android:textColor="@color/ui_text_primary"
+                        android:textStyle="bold"
+                        app:autoSizeTextType="uniform"
+                        app:autoSizeMinTextSize="12sp"
+                        app:autoSizeMaxTextSize="22sp"
+                        app:autoSizeStepGranularity="1sp"
+                        tools:text="87.7k" />
+
+                    <TextView
+                        android:id="@+id/redirectHostTextView"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:text="@string/redirect_hosts_label"
+                        android:textColor="@color/ui_text_secondary"
+                        android:textSize="12sp"
+                        app:autoSizeTextType="uniform"
+                        app:autoSizeMinTextSize="10sp"
+                        app:autoSizeMaxTextSize="12sp"
+                        app:autoSizeStepGranularity="1sp" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+        </LinearLayout>
+    </LinearLayout>
 
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/sourcesCardView"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="16dp"
-        android:layout_marginTop="20dp"
+        android:layout_marginTop="16dp"
         android:layout_marginEnd="16dp"
         android:layout_marginBottom="6dp"
         android:clickable="true"
         android:focusable="true"
-        app:cardCornerRadius="24dp"
+        app:cardCornerRadius="8dp"
         app:cardBackgroundColor="@color/ui_glass"
         app:strokeColor="@color/ui_glass_stroke"
         app:strokeWidth="1dp"
         app:contentPadding="18dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/protectionSwitch">
+        app:layout_constraintTop_toBottomOf="@id/homeOverview">
 
         <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="match_parent"
@@ -787,7 +714,7 @@
         android:clickable="true"
         android:focusable="true"
         app:cardBackgroundColor="@color/ui_glass"
-        app:cardCornerRadius="20dp"
+        app:cardCornerRadius="8dp"
         app:cardElevation="0dp"
         app:contentPadding="16dp"
         app:layout_constraintEnd_toEndOf="parent"
@@ -840,8 +767,15 @@
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/leakPrivateDnsButton"
                     style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                    android:layout_width="wrap_content"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="6dp"
+                    android:textAllCaps="false"
+                    android:letterSpacing="0"
+                    android:textColor="@color/ui_text_primary"
+                    app:strokeColor="@color/ui_glass_stroke"
                     android:text="@string/leak_status_private_dns_button"
                     android:visibility="gone"
                     tools:visibility="visible" />
@@ -849,8 +783,15 @@
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/leakVpnSettingsButton"
                     style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                    android:layout_width="wrap_content"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="6dp"
+                    android:textAllCaps="false"
+                    android:letterSpacing="0"
+                    android:textColor="@color/ui_text_primary"
+                    app:strokeColor="@color/ui_glass_stroke"
                     android:layout_marginStart="8dp"
                     android:text="@string/leak_status_vpn_button" />
 

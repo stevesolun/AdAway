@@ -83,6 +83,7 @@ public class HomeFlowRoundTripInstrumentedTest {
     private static final String DNS_MODE = "private_dns_mode";
     private static final String DNS_SPECIFIER = "private_dns_specifier";
     private static final String PROVIDER = "dns.example";
+    private static final String PUBLIC_REDIRECT = "9.9.9.9";
     private static final int[] CARDS = {R.id.blockedHostCardView,
             R.id.allowedHostCardView, R.id.redirectHostCardView};
     private static final int[] COUNTERS = {R.id.blockedHostCounterTextView,
@@ -226,6 +227,28 @@ public class HomeFlowRoundTripInstrumentedTest {
 
     @Test(timeout = 120_000)
     public void populatedCounterCardsKeepCorrectRulesAcrossListAndHomeRecreation() {
+        seedRules(PUBLIC_REDIRECT);
+        exerciseCounterCards(true);
+    }
+
+    @Test(timeout = 60_000)
+    public void legacyRedirectCardShowsTheTargetAndCorrectionNoticeAfterRecreation() {
+        String reserved = "203.0.113.42";
+        seedRules(reserved);
+        scenario = ActivityScenario.launch(HomeActivity.class);
+        waitForText(COUNTERS[2], "1", true);
+        tapHome(CARDS[2]);
+        ListsActivity list = waitForResumed(ListsActivity.class, null);
+        assertList(2, true, reserved);
+        instrumentation.runOnMainSync(list::recreate);
+        waitForResumed(ListsActivity.class, list);
+        assertList(2, true, reserved);
+        pressBack();
+        waitForResumed(HomeActivity.class, null);
+        assertEquals(3, database.hostsListItemDao().getAll().size());
+    }
+
+    private void seedRules(String redirect) {
         ListType[] types = {ListType.BLOCKED, ListType.ALLOWED, ListType.REDIRECTED};
         for (int i = 0; i < types.length; i++) {
             HostListItem item = new HostListItem();
@@ -234,11 +257,10 @@ public class HomeFlowRoundTripInstrumentedTest {
             item.setSourceId(USER_SOURCE_ID);
             item.setEnabled(true);
             item.setGeneration(0);
-            if (types[i] == ListType.REDIRECTED) item.setRedirection("203.0.113.42");
+            if (types[i] == ListType.REDIRECTED) item.setRedirection(redirect);
             database.hostsListItemDao().insert(item);
         }
         database.hostEntryDao().sync();
-        exerciseCounterCards(true);
     }
 
     @Test(timeout = 90_000)
@@ -321,6 +343,10 @@ public class HomeFlowRoundTripInstrumentedTest {
     }
 
     private void assertList(int index, boolean populated) {
+        assertList(index, populated, PUBLIC_REDIRECT);
+    }
+
+    private void assertList(int index, boolean populated, String redirect) {
         await("requested tab and its content", () -> {
             AtomicReference<Boolean> ready = new AtomicReference<>(false);
             instrumentation.runOnMainSync(() -> {
@@ -336,11 +362,13 @@ public class HomeFlowRoundTripInstrumentedTest {
                 if (!FRAGMENTS[index].isInstance(fragment) || fragment.getView() == null) return;
                 View root = fragment.getView();
                 if (populated) {
-                    if (!containsText(root, HOSTS[index])) return;
+                    String host = index == 2 && !PUBLIC_REDIRECT.equals(redirect)
+                            ? context.getString(R.string.rule_needs_review, HOSTS[index]) : HOSTS[index];
+                    if (!containsText(root, host)) return;
                     for (int other = 0; other < HOSTS.length; other++) {
                         if (other != index) assertFalse(containsText(root, HOSTS[other]));
                     }
-                    if (index == 2 && !containsText(root, "203.0.113.42")) return;
+                    if (index == 2 && !containsText(root, redirect)) return;
                 } else if (!containsText(root,
                         context.getString(R.string.lists_state_no_rules_title))) return;
                 ready.set(true);

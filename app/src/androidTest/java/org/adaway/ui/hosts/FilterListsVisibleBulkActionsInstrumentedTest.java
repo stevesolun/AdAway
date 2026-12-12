@@ -185,8 +185,8 @@ public class FilterListsVisibleBulkActionsInstrumentedTest {
             waitForRecyclerOnlyRowText(scenario, VISIBLE_SAFE_NAME, VISIBLE_UNSUPPORTED_NAME);
 
             clickButton(scenario, R.id.filterlistsRemoveVisibleButton);
-            waitForAccessibilityText("This removes selected FilterLists.com sources");
-            clickExactAccessibilityText("Unsubscribe selected");
+            waitForAccessibilityText(context.getString(R.string.filterlists_confirm_unsubscribe_filtered_message));
+            clickExactAccessibilityText(context.getString(R.string.filterlists_confirm_unsubscribe_filtered_action));
 
             waitForSource(VISIBLE_SAFE_URL, false);
             waitForAccessibilityText("Sources removed: 1");
@@ -637,8 +637,7 @@ public class FilterListsVisibleBulkActionsInstrumentedTest {
 
         @Override
         public FilterListsSubscribeAllWorker.SubscribeAllRecorder createRecorder(Context ignored) {
-            return FilterListsSubscribeAllWorker.SubscribeAllRecorder.create(
-                    AppDatabase.getInstance(context).hostsSourceDao());
+            return FilterListsSubscribeAllWorker.SubscribeAllRecorder.create(AppDatabase.getInstance(context));
         }
 
         @Override

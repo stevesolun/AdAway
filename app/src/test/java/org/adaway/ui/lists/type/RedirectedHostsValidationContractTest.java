@@ -16,12 +16,12 @@ public class RedirectedHostsValidationContractTest {
     @Test
     public void redirectedUserRuleValidationUsesSharedPublicRedirectIpPolicy()
             throws IOException {
-        String fragment = read("app/src/main/java/org/adaway/ui/lists/type/"
-                + "RedirectedHostsFragment.java");
-        String logActivity = read("app/src/main/java/org/adaway/ui/log/LogActivity.java");
+        String fragment = read("app/src/main/kotlin/org/adaway/ui/lists/type/"
+                + "RedirectedHostsFragment.kt");
+        String logActivity = read("app/src/main/kotlin/org/adaway/ui/log/LogActivity.kt");
         String logEntryLayout = read("app/src/main/res/layout/log_entry.xml");
-        String backupFormat = read("app/src/main/java/org/adaway/model/backup/BackupFormat.java");
-        String regexUtils = read("app/src/main/java/org/adaway/util/RegexUtils.java");
+        String backupFormat = read("app/src/main/kotlin/org/adaway/model/backup/BackupFormat.kt");
+        String regexUtils = read("app/src/main/kotlin/org/adaway/util/RegexUtils.kt");
 
         assertTrue("Redirected list add/edit validation must reject private redirect IPs.",
                 fragment.contains("RegexUtils.isValidRedirectIp(ip)"));
@@ -42,7 +42,7 @@ public class RedirectedHostsValidationContractTest {
         assertTrue("Backup import must use the same redirect-target policy as the UI.",
                 backupFormat.contains("RegexUtils.isValidRedirectIp(redirection)"));
         assertTrue("Shared redirect-target policy must require a valid non-private IP.",
-                regexUtils.contains("public static boolean isValidRedirectIp(String ip)")
+                regexUtils.contains("fun isValidRedirectIp(ip: String): Boolean")
                         && regexUtils.contains("isValidIP(ip) && !isPrivateOrReservedIp(ip)"));
     }
 

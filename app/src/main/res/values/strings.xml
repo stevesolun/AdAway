@@ -14,6 +14,7 @@
     <string name="onboarding_root_desc">Update the system hosts file on a rooted device.</string>
     <string name="onboarding_vpn_notice">Android asks for VPN access so AdAway can check domain names against your filters. This replaces any active VPN and does not hide your IP address.</string>
     <string name="onboarding_start_button">Start protection</string>
+    <string name="onboarding_pause_before_switch">Turn off protection on Home before switching methods.</string>
     <string name="onboarding_method_accessibility">%1$s. %2$s %3$s.</string>
     <string name="onboarding_method_selected">Selected</string>
     <string name="onboarding_method_not_selected">Not selected</string>
@@ -29,28 +30,28 @@
     <string name="more_about">About</string>
     <string name="more_github">GitHub / Help</string>
     <string name="more_domain_checker">Domain Checker</string>
-    <string name="more_domain_checker_desc">Test if a site is blocked — unblock instantly</string>
+    <string name="more_domain_checker_desc">Find matching rules and add exceptions</string>
     <!-- Domain Checker screen -->
-    <string name="domain_checker_subtitle">Check if AdAway blocks a site, then allow or block it instantly</string>
+    <string name="domain_checker_subtitle">Preview your rules. They apply when protection is on. Apps may reuse earlier DNS answers.</string>
     <string name="domain_checker_input_hint">URL or domain</string>
     <string name="domain_checker_check_button">Check</string>
     <string name="domain_checker_checked_domain">%1$s</string>
-    <string name="domain_checker_status_blocked">Blocked</string>
+    <string name="domain_checker_status_blocked">Block rule</string>
     <string name="domain_checker_status_not_blocked">Not blocked</string>
-    <string name="domain_checker_status_unknown">Unknown</string>
-    <string name="domain_checker_blocked_by">Blocked by:</string>
+    <string name="domain_checker_status_unknown">No matching rule</string>
+    <string name="domain_checker_blocked_by">Matching rules:</string>
     <string name="domain_checker_user_source_format">User rule: %1$s</string>
     <string name="domain_checker_filter_source_format">Filter source: %1$s</string>
     <string name="domain_checker_allow_button">Add to Allow List</string>
     <string name="domain_checker_remove_allow_button">Remove Allow Rule</string>
     <string name="domain_checker_block_button">Block it</string>
     <string name="domain_checker_already_allowed">You already have an allow rule for this domain</string>
-    <string name="domain_checker_not_blocked">This domain is not in any blocked list</string>
+    <string name="domain_checker_not_blocked">Other domains used by the same site may have different rules.</string>
     <string name="domain_checker_delete_rule">Delete Rule</string>
     <string name="domain_checker_rule_deleted">Rule deleted</string>
     <string name="domain_checker_allow_removed">Allow rule removed</string>
     <string name="domain_checker_allowed_snack">Added %1$s to allow list</string>
-    <string name="domain_checker_blocked_snack">Blocked %1$s</string>
+    <string name="domain_checker_blocked_snack">Added %1$s to the block list</string>
     <!-- Discover fragment labels -->
 
 
@@ -136,14 +137,14 @@
     <string name="filter_set_missing">This filter set is no longer available.</string>
     <string name="filter_set_changed_since_preview">This filter set has changed. Choose it again to review the new selection.</string>
     <string name="filter_set_apply_preview_title">Apply %1$s?</string>
-    <string name="filter_set_apply_preview_message">Enable %1$d lists, disable %2$d lists, keep %3$d enabled.</string>
+    <string name="filter_set_apply_preview_message">Lists to enable: %1$d\nLists to disable: %2$d\nStaying enabled: %3$d</string>
     <string name="filter_set_apply_preview_no_changes">No list changes. My Lists already matches this profile.</string>
     <string name="filter_set_apply_preview_disable_warning">This will turn off currently enabled lists.</string>
-    <string name="filter_set_apply_preview_missing">%1$d saved lists are not on this device and will be skipped.</string>
+    <string name="filter_set_apply_preview_missing">Missing lists to skip: %1$d</string>
     <string name="filter_set_apply_empty_title">Disable all filter lists?</string>
-    <string name="filter_set_apply_empty_message">This saved profile contains no lists. Applying it will turn off %1$d currently enabled filter lists. User rules stay unchanged.</string>
+    <string name="filter_set_apply_empty_message">This profile is empty. Applying it turns off all active filter lists (%1$d). Your rules stay unchanged.</string>
     <string name="filter_set_apply_missing_only_title">Profile lists missing</string>
-    <string name="filter_set_apply_missing_only_message">No saved lists from this profile are on this device. Applying it will turn off %1$d currently enabled filter lists, so My Lists will not match this profile until you add those lists.</string>
+    <string name="filter_set_apply_missing_only_message">No saved lists from this profile are on this device. Applying it turns off all active filter lists (%1$d). My Lists will not match this profile until you add the missing lists.</string>
     <string name="filter_set_apply_no_change_title">No list changes</string>
     <string name="filter_set_apply_no_change_active_message">No list changes. My Lists already matches this profile.</string>
     <string name="filter_set_apply_set_active_message">No list changes. My Lists already matches %1$s. Applying it will make this the active saved set.</string>
@@ -178,6 +179,7 @@
 
     <string name="export_success">Backup successfully exported to file \'%s\' on your external storage.</string>
     <string name="export_failed">Failed to export backup file \'%s\'.</string>
+    <string name="export_invalid_rule">Backup failed. Fix invalid rules in %1$s, including disabled rules.</string>
 
     <!--Hosts content-->
 
@@ -304,10 +306,14 @@
 
     <!--Adware-->
     <string name="adware_header">Adware</string>
-    <string name="adware_description">Here you can find installed adware, bad applications which can\'t be blocked by AdAway. These apps use for example Airpush notifications that pop up even when the app is not running or even change your ringtone. The only available countermeasure is to uninstall those apps by clicking on the list items.</string>
-    <string name="adware_signature_notice">Detection uses a static list of known adware component prefixes. It may miss newer SDKs; review these signatures before each release.</string>
+    <string name="adware_description">These apps contain components used by some advertising SDKs. A match does not mean an app is harmful. Android asks for confirmation before uninstalling.</string>
+    <string name="adware_signature_notice">Detection uses a static list of known adware component prefixes. It may miss newer SDKs. Maintainers review these signatures before each release.</string>
     <string name="adware_scanning">Scanning…</string>
-    <string name="adware_empty">No Adware were found!</string>
+    <string name="adware_empty">No matching components found in visible apps.</string>
+    <string name="adware_incomplete">Some apps could not be checked. Tap to retry.</string>
+    <string name="adware_scan_failed">Could not scan apps. Tap to retry.</string>
+    <string name="pref_picker_unavailable">Android could not open the file picker. No changes were made.</string>
+    <string name="pref_notification_settings_unavailable">Android could not open notification settings.</string>
 
     <!--Other-->
 

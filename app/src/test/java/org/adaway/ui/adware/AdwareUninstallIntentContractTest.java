@@ -31,36 +31,38 @@ public class AdwareUninstallIntentContractTest {
     @Test
     public void rowClickLaunchesPackageDeleteIntentForDetectedPackage()
             throws Exception {
-        String fragment = readRepoFile("app/src/main/java/org/adaway/ui/adware/AdwareFragment.java");
+        String fragment = readRepoFile("app/src/main/kotlin/org/adaway/ui/adware/AdwareFragment.kt");
 
-        int clickHandler = fragment.indexOf("this.mListView.setOnItemClickListener");
+        int clickHandler = fragment.indexOf("list.setOnItemClickListener");
         int getClickedInstall = fragment.indexOf(
-                "AdwareInstall adwareInstall = (AdwareInstall) parent.getItemAtPosition(position)",
+                "val install = parent.getItemAtPosition(position) as? AdwareInstall ?: return@setOnItemClickListener",
                 clickHandler);
-        int uninstallCall = fragment.indexOf(
-                "AdwareFragment.this.uninstallAdware(adwareInstall)",
-                getClickedInstall);
+        int uninstallCall = fragment.indexOf("uninstallAdware(install)", getClickedInstall);
         assertTrue("Adware list row clicks must uninstall the selected detected package.",
                 clickHandler >= 0 && clickHandler < getClickedInstall &&
                         getClickedInstall < uninstallCall);
 
         String uninstallBlock = methodBlock(fragment, "uninstallAdware");
-        int deleteIntent = uninstallBlock.indexOf("new Intent(Intent.ACTION_DELETE)");
-        int packageUri = uninstallBlock.indexOf("Uri.parse(\"package:\" + " +
-                "adwareInstall.get(AdwareInstall.PACKAGE_NAME_KEY))", deleteIntent);
-        int setData = uninstallBlock.indexOf("intent.setData", deleteIntent);
-        int startActivity = uninstallBlock.indexOf("this.startActivity(intent)", setData);
+        int packageName = uninstallBlock.indexOf("val packageName = install[AdwareInstall.PACKAGE_NAME_KEY] ?: return");
+        int deleteIntent = uninstallBlock.indexOf("val intent = Intent(Intent.ACTION_DELETE)", packageName);
+        int packageUri = uninstallBlock.indexOf(
+                "intent.data = Uri.fromParts(\"package\", packageName, null)", deleteIntent);
+        int startActivity = uninstallBlock.indexOf("startActivity(intent)", packageUri);
 
         assertTrue("Uninstall must use Android's package delete action.",
                 deleteIntent >= 0);
         assertTrue("Uninstall URI must be built from the detected package name key.",
-                deleteIntent < setData && setData < packageUri && packageUri < startActivity);
+                packageName >= 0 && packageName < deleteIntent && deleteIntent < packageUri
+                        && packageUri < startActivity);
+        assertTrue("A missing or forbidden installer must not crash the scanner.",
+                uninstallBlock.contains("catch (_: ActivityNotFoundException)")
+                        && uninstallBlock.contains("catch (_: SecurityException)"));
         assertFalse("Uninstall must not build a destructive package URI from display text.",
                 uninstallBlock.contains("APPLICATION_NAME_KEY"));
     }
 
     private static String methodBlock(String source, String methodName) {
-        int start = source.indexOf("void " + methodName);
+        int start = source.indexOf("private fun " + methodName + "(");
         if (start < 0) {
             throw new AssertionError("Missing method: " + methodName);
         }

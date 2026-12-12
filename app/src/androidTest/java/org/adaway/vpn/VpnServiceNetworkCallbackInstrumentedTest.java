@@ -230,13 +230,13 @@ public class VpnServiceNetworkCallbackInstrumentedTest {
         private int mWaits;
 
         @Override
-        void reconnect() {
+        protected void reconnect() {
             mReconnects++;
             mTransitions.add("reconnect");
         }
 
         @Override
-        void waitForNetVpn() {
+        protected void waitForNetVpn() {
             mWaits++;
             mTransitions.add("wait");
         }

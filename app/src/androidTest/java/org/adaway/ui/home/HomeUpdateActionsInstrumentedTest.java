@@ -28,6 +28,7 @@ import org.adaway.model.adblocking.AdBlockModel;
 import org.adaway.model.source.SourceModel;
 import org.adaway.testing.InstrumentedTestState;
 import org.adaway.util.AppExecutors;
+import org.adaway.vpn.VpnStatus;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -88,8 +89,31 @@ public class HomeUpdateActionsInstrumentedTest {
     }
 
     @Test
-    public void checkForUpdateButtonRunsLocalSourcePipelineBeforeApply() {
-        clickHomeActionAndAssertApplied(R.id.checkForUpdateImageView);
+    public void checkForUpdatesLeavesPausedVpnAndLocalRulesAlone() {
+        this.recordingAdBlockModel.method = AdBlockMethod.VPN;
+        PreferenceHelper.setAbBlockMethod(this.context, AdBlockMethod.VPN);
+        SourceModel sources = this.application.getSourceModel();
+        for (VpnStatus status : new VpnStatus[]{VpnStatus.STOPPED, VpnStatus.PAUSED_AFTER_UPGRADE}) {
+            PreferenceHelper.setVpnServiceStatus(this.context, status);
+            try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
+                waitForShownAndEnabled(scenario, R.id.checkForUpdateImageView);
+                scenario.onActivity(activity -> sources.dismissMetadataCheck());
+                clickView(scenario, R.id.checkForUpdateImageView);
+                long end = SystemClock.uptimeMillis() + TIMEOUT_MS;
+                Integer result;
+                do {
+                    result = sources.getMetadataCheckMessage().getValue();
+                    if (result != null && result != R.string.status_check) break;
+                    SystemClock.sleep(50);
+                } while (SystemClock.uptimeMillis() < end);
+                assertEquals("The undownloaded source must be found.", Integer.valueOf(
+                        R.string.status_update_available), result);
+                assertEquals(0, this.recordingAdBlockModel.applyCount.get());
+                assertEquals(status, PreferenceHelper.getVpnServiceStatus(this.context));
+                assertEquals(0, countSourceRows(AppDatabase.getInstance(this.context), TEST_SOURCE_ID));
+                scenario.onActivity(activity -> sources.dismissMetadataCheck());
+            }
+        }
     }
 
     @Test
@@ -291,6 +315,7 @@ public class HomeUpdateActionsInstrumentedTest {
     }
 
     private static final class RecordingAdBlockModel extends AdBlockModel {
+        private AdBlockMethod method = ROOT;
         private final AtomicInteger applyCount = new AtomicInteger();
         private final AtomicReference<String> failure = new AtomicReference<>();
 
@@ -300,7 +325,7 @@ public class HomeUpdateActionsInstrumentedTest {
 
         @Override
         public AdBlockMethod getMethod() {
-            return ROOT;
+            return this.method;
         }
 
         @Override
