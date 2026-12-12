@@ -17,6 +17,20 @@ Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
 
 ### VPN Apply and release gates: 13.5.16b, 2026-12-13
 
+- [x] [PR 38](https://github.com/stevesolun/AdAway/pull/38) merged at
+  `816b6a477`. [CI](https://github.com/stevesolun/AdAway/actions/runs/49038428544)
+  reconciled 1,055 distinct Android 17 tests (26 skips) and 110 Android 14
+  compatibility tests (2 skips), no failures. Optimized startup passed.
+  Merged JVM run with live providers: 923 passed, no skips. Android 17
+  upgrade with the VPN deliberately off preserved that choice.
+- [x] KT-UP-005: Public 15b twice displayed a previous stable 404 after
+  beta opt-in. Check again used the correct feed. R8 removed the listener
+  field; the symptom was intermittent, including clean runs before the fix.
+  The patched model owns the callback in the optimized APK. With Updates
+  closed and two logged GCs in one process, opt-in cleared the old label.
+  All 41 network and authorization cases passed on Android 17, including
+  a signed beta retry. 54 focused security tests passed. This is not a
+  diagnosis of S25-AV-001 or a physical-device result.
 - [x] [KT-QA-009](https://github.com/stevesolun/AdAway/issues/37):
   switching a personal rule off and on with three current sources on
   Android 17 stalled cold DNS replies on public 15b. The index regression

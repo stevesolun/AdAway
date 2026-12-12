@@ -9,6 +9,8 @@ missing indexes before using them. Blocking and allow rules are unchanged.
 
 The updater now distinguishes a failed verification from an interrupted
 installation and explains when not to retry in English and Hebrew.
+Opting into beta updates clears a previous stable-feed error even if
+the update screen was closed. Use **Check again** to request the new feed.
 
 Physical phone testing is pending. If a security product blocks the download
 or installation, leave protection on and do not override the warning.
