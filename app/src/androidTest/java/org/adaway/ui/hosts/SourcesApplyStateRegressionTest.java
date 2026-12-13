@@ -77,6 +77,7 @@ import org.adaway.testing.InstrumentedTestState;
 import org.adaway.testing.UiEvidence;
 import org.adaway.ui.home.HomeActivity;
 import org.adaway.ui.home.VpnLeakStatusObserver;
+import org.adaway.ui.source.SourceEditViewModel;
 import org.adaway.util.AppExecutors;
 import org.adaway.util.Constants;
 import org.junit.After;
@@ -1352,6 +1353,142 @@ public class SourcesApplyStateRegressionTest {
         assertTrue(database.hostsSourceDao().getById(SOURCE_B).orElseThrow().isEnabled());
         assertEquals(0, sourceRuleCount(SOURCE_B));
         assertEquals(ListenableWorker.Result.success(), result);
+    }
+
+    @Test(timeout = 90_000)
+    public void newVpnFileImportClearsApplyAcrossHome() {
+        HomeActivity activity = launchVpnSources();
+        Data input = addVpnFileSource(activity);
+        assertVpnFileImport(activity, input, false, false);
+    }
+
+    @Test(timeout = 90_000)
+    public void newVpnFileImportFinishesWhileViewingHome() {
+        HomeActivity activity = launchVpnSources();
+        Data input = addVpnFileSource(activity);
+        assertVpnFileImport(activity, input, false, true);
+    }
+
+    @Test(timeout = 90_000)
+    public void newVpnFileImportKeepsEarlierSwitchPending() {
+        HomeActivity activity = launchVpnSources();
+        clickSourceSwitch(activity, SOURCE_B, true);
+        await("Settled switch before file addition", () -> !observedSource(SOURCE_B).isEnabled()
+                && application.getPendingSourceApply().settledSelectionRevision() >= 0);
+        waitForText(activity, R.string.notification_configuration_changed);
+        Data input = addVpnFileSource(activity);
+        assertVpnFileImport(activity, input, true, false);
+    }
+
+    @Test(timeout = 90_000)
+    public void newVpnFileImportKeepsEditAfterEnqueuePending() {
+        HomeActivity activity = launchVpnSources();
+        Data input = addVpnFileSource(activity);
+        // Change the committed target without advancing the switch revision.
+        setRedirectRules(SOURCE_B, true);
+        assertVpnFileImport(activity, input, true, false);
+    }
+
+    @Test(timeout = 90_000)
+    public void restoredDisabledSourceFormatStillNeedsItsClearedRules() {
+        // HTTPS exercises the same format change without needing an OS document grant.
+        var sources = database.hostsSourceDao();
+        HostsSource original = sources.getById(SOURCE_B).orElseThrow();
+        original.setUrl("https://example.org/disabled.txt");
+        sources.update(original);
+        HomeActivity activity = launchVpnSources();
+        clickSourceSwitch(activity, SOURCE_B, true);
+        await("Disabled", () -> !observedSource(SOURCE_B).isEnabled());
+        assertEquals(1, sourceRuleCount(SOURCE_B));
+        for (boolean redirect : new boolean[]{true, false}) {
+            HostsSource edit = sources.getById(SOURCE_B).orElseThrow();
+            edit.setRedirectEnabled(redirect);
+            SourceEditViewModel editor = new SourceEditViewModel(application);
+            onMain(() -> editor.saveSource(SOURCE_B, edit, false));
+            await("Saved format", () -> editor.getStatus().getValue() == SourceEditViewModel.Status.SUCCEEDED
+                    && observedSource(SOURCE_B).isRedirectEnabled() == redirect);
+        }
+        clickSourceSwitch(activity, SOURCE_B, false);
+        await("Re-enabled", () -> observedSource(SOURCE_B).isEnabled());
+        assertEquals(0, sourceRuleCount(SOURCE_B));
+        assertFileApplyState(activity, viewModel(activity), true);
+    }
+
+    private HomeActivity launchVpnSources() {
+        PreferenceHelper.setAbBlockMethod(context, AdBlockMethod.VPN);
+        adBlockModel.method = AdBlockMethod.VPN;
+        sourceModel.realUpdates = true;
+        HomeActivity activity = launchSources();
+        String clean = SourceApplyState.fingerprint(database.hostsSourceDao().getAll());
+        onMain(() -> {
+            SourceApplyState state = viewModelOnMain(activity).getApplyState();
+            assertEquals(clean, state.getAppliedConfiguration());
+            assertFalse(state.isPending());
+        });
+        return activity;
+    }
+
+    private Data addVpnFileSource(HomeActivity activity) {
+        var sources = database.hostsSourceDao();
+        String baseline = SourceApplyState.fingerprint(sources.getAll());
+        long revision = application.getPendingSourceApply().settledSelectionRevision();
+        assertTrue(revision >= 0);
+        HostsSource added = new HostsSource();
+        added.setId(NEW_SOURCE);
+        added.setLabel("Apply regression source " + NEW_SOURCE);
+        added.setUrl("content://org.adaway.test.hosts/success.txt?source=" + NEW_SOURCE);
+        added.setEnabled(true);
+        sources.insert(added);
+        Data input = new Data.Builder()
+                .putInt("file_source_id", NEW_SOURCE)
+                .putString("file_configuration", SourceApplyState.fingerprint(Collections.singletonList(added)))
+                .putString("file_baseline", baseline)
+                .putLong("file_selection_revision", revision)
+                .putString("file_target", SourceApplyState.fingerprint(sources.getAll()))
+                .build();
+        assertSourceSwitch(activity, NEW_SOURCE, true);
+        waitForText(activity, R.string.notification_configuration_changed);
+        return input;
+    }
+
+    private void assertVpnFileImport(HomeActivity activity, Data input, boolean pending, boolean away) {
+        HostsSourcesViewModel retained = viewModel(activity);
+        if (away) openHomeDuringImport(activity);
+        ListenableWorker.Result result = TestListenableWorkerBuilder.from(context, FileSourceImportWorker.class)
+                .setInputData(input).build().doWork();
+        assertEquals(ListenableWorker.Result.success(), result);
+        assertEquals(2, sourceRuleCount(NEW_SOURCE));
+        assertEquals(1, sourceModel.targetedUpdates.get());
+        assertEquals(0, sourceModel.fullUpdates.get());
+        await("Imported file metadata", () -> observedSources.get().stream()
+                .anyMatch(source -> source.getId() == NEW_SOURCE && source.getSize() == 2));
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        if (!away) {
+            assertFileApplyState(activity, retained, pending);
+            openHomeDuringImport(activity);
+        }
+        onMain(() -> activity.navigateTo(R.id.nav_sources));
+        assertSame(activity, waitForActivity(null));
+        assertSame(retained, viewModel(activity));
+        assertSourceSwitch(activity, NEW_SOURCE, true);
+        assertFileApplyState(activity, retained, pending);
+        assertEquals("File import must not restart VPN protection", 0, adBlockModel.applyCount.get());
+    }
+
+    private void openHomeDuringImport(HomeActivity activity) {
+        onMain(() -> activity.navigateTo(R.id.nav_home));
+        await("Home replaced Sources", () -> onMainBoolean(() ->
+                activity.getSupportFragmentManager().findFragmentById(R.id.nav_fragment_container)
+                        instanceof org.adaway.ui.home.HomeFragment));
+    }
+
+    private void assertFileApplyState(HomeActivity activity, HostsSourcesViewModel model, boolean pending) {
+        await("VPN file import pending and Apply visible = " + pending, () -> onMainBoolean(() -> {
+            View root = activity.getWindow().getDecorView();
+            return model.getApplyState().isPending() == pending
+                    && hasText(root, context.getString(R.string.notification_configuration_changed)) == pending
+                    && hasText(root, context.getString(R.string.notification_configuration_changed_action)) == pending;
+        }));
     }
 
     @Test

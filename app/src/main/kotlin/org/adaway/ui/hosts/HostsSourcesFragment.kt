@@ -90,6 +90,7 @@ open class HostsSourcesFragment : Fragment(), HostsSourcesViewCallback {
         mViewModel.getApplyStatus().observe(lifecycleOwner) { applySnackbar.refreshSourceState() }
         mViewModel.getHostsSources().observe(lifecycleOwner, mViewModel::onSourcesChanged)
         if (PreferenceHelper.getAdBlockMethod(requireContext()) == AdBlockMethod.VPN) {
+            mViewModel.vpnFileImport.observe(lifecycleOwner) { mViewModel.onVpnFileImported() }
             lifecycleOwner.lifecycle.addObserver(VpnLeakStatusObserver(requireContext(), mViewModel::onVpnStateChanged))
         }
         WorkManager.getInstance(requireContext())

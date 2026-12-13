@@ -1,8 +1,12 @@
 package org.adaway.model.source
 
 import android.content.SharedPreferences
+import androidx.lifecycle.MutableLiveData
 
 class PendingSourceApply(private val preferences: SharedPreferences) {
+    internal class FileChange(val before: String, val after: String, val revision: Long)
+
+    internal val vpnFileImport = MutableLiveData<FileChange?>()
     private var pendingSelections = 0
     private var selectionRevision = 0L
     private var removalRevision = 0L
@@ -18,7 +22,7 @@ class PendingSourceApply(private val preferences: SharedPreferences) {
     @Synchronized
     fun read(): String? = preferences.getString(FINGERPRINT, null)
 
-    /** A document can change its rules without changing any part of the selection fingerprint. */
+    /** Restoring a selection fingerprint cannot prove its rules are still installed. */
     @Synchronized
     internal fun requireSeparateApply() {
         selectionRevision++
@@ -100,6 +104,13 @@ class PendingSourceApply(private val preferences: SharedPreferences) {
 
     @Synchronized
     fun settledSelectionRevision(): Long = if (pendingSelections == 0) selectionRevision else -1L
+
+    /** A later document edit must not replay an earlier import of the same URI. */
+    @Synchronized
+    internal fun beginFileChange(): Long {
+        selectionRevision++
+        return settledSelectionRevision()
+    }
 
     /** Keep the guard until the caller verifies the receipt against committed rows. */
     @Synchronized

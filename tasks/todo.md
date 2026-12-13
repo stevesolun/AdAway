@@ -17,6 +17,13 @@ Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
 
 ### Local VPN usability and release evidence: 13.5.17 candidate, 2026-12-13
 
+- [x] KT-IMP-009/010: signed preflight `821ac0f337ad` blocked the first
+  and last of five million file entries, but still asked for Apply.
+  An edited disabled list could instead return enabled with zero rules
+  and no Apply. Both failures reproduced before repair. Five focused
+  Android 17 tests passed, including file completion on Home, an earlier
+  switch, a later edit and restoring a disabled list's original format.
+  The preflight is not the final signed candidate.
 - [x] KT-DISC-002: on signed preflight `2ddf98160b71`, subscribing installed
   two selected lists. Removing one left the other and all three defaults.
   Returning from Sources kept the checks but cleared the search and filters.
