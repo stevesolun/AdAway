@@ -59,23 +59,25 @@ class ConnectedTestPreparationTests(unittest.TestCase):
         (self.checkout / checker).write_bytes((ROOT / checker).read_bytes())
         self.bin = self.checkout / "bin"
         self.bin.mkdir()
-        self.calls = self.checkout / "gradle-calls.jsonl"
+        self.calls = self.checkout / "command-calls.jsonl"
         self.sleeps = self.checkout / "sleep-calls.jsonl"
         self.outcomes = self.checkout / "outcomes.json"
-        self.write_executable(self.checkout / "gradlew", '''
+        fake_command = '''
 import json, os, pathlib, sys
-calls = pathlib.Path(os.environ["TEST_GRADLE_CALLS"])
+calls = pathlib.Path(os.environ["TEST_COMMAND_CALLS"])
 previous = calls.read_text().splitlines() if calls.exists() else []
 with calls.open("a", encoding="utf-8") as output:
     output.write(json.dumps(sys.argv[1:]) + "\\n")
-outcomes = json.loads(pathlib.Path(os.environ["TEST_GRADLE_OUTCOMES"]).read_text())
+outcomes = json.loads(pathlib.Path(os.environ["TEST_COMMAND_OUTCOMES"]).read_text())
 if len(previous) >= len(outcomes):
-    print("Unexpected extra Gradle invocation", file=sys.stderr)
+    print(f"Unexpected extra invocation of {sys.argv[0]}", file=sys.stderr)
     sys.exit(98)
 outcome = outcomes[len(previous)]
 print(outcome["output"], file=sys.stderr)
 sys.exit(outcome["status"])
-''')
+'''
+        self.write_executable(self.checkout / "gradlew", fake_command)
+        self.write_executable(self.bin / "sdkmanager", fake_command)
         self.write_executable(self.bin / "sleep", '''
 import json, os, pathlib, sys
 with pathlib.Path(os.environ["TEST_SLEEP_CALLS"]).open("a", encoding="utf-8") as output:
@@ -92,21 +94,22 @@ with pathlib.Path(os.environ["TEST_SLEEP_CALLS"]).open("a", encoding="utf-8") as
         return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] \
             if path.exists() else []
 
-    def run_step(self, outcomes, name="Prepare connected test APKs", api="37", lane="0"):
-        if self.calls.exists():
-            self.calls.unlink()
+    def run_step(self, outcomes, name="Prepare connected test APKs", api="37", lane="0", **env):
+        self.calls.unlink(missing_ok=True)
+        self.sleeps.unlink(missing_ok=True)
         self.outcomes.write_text(json.dumps([
             {"status": status, "output": output} for status, output in outcomes
         ]), encoding="utf-8")
         environment = os.environ.copy()
         environment.update({
             "PATH": str(self.bin) + os.pathsep + environment.get("PATH", ""),
-            "TEST_GRADLE_CALLS": str(self.calls),
-            "TEST_GRADLE_OUTCOMES": str(self.outcomes),
+            "TEST_COMMAND_CALLS": str(self.calls),
+            "TEST_COMMAND_OUTCOMES": str(self.outcomes),
             "TEST_SLEEP_CALLS": str(self.sleeps),
             "API": api,
             "LANE": lane,
             "PYTHONDONTWRITEBYTECODE": "1",
+            **env,
         })
         result = subprocess.run(
             ["bash", "--noprofile", "--norc", "-euo", "pipefail", "-c", step_script(name)],
@@ -131,6 +134,23 @@ with pathlib.Path(os.environ["TEST_SLEEP_CALLS"]).open("a", encoding="utf-8") as
         for attempt, output in enumerate(outputs, start=1):
             self.assertIn(output, (log_directory / f"connected-apk-build-{attempt}.log")
                           .read_text(encoding="utf-8"))
+
+    def test_emulator_sdk_retries_only_install(self):
+        sdk_root = str(self.checkout / "fake sdk")
+        image = "system-images;android-37.2;google_apis_ps16k;x86_64"
+        root = f"--sdk_root={sdk_root}"
+        install = [root, "--install", "platforms;android-36", "build-tools;36.0.0",
+                   "platform-tools", "emulator", image, "ndk;27.2.12479018"]
+        error = "Error reading Zip content from a SeekableByteChannel"
+        for statuses, delays in [([0], []), ([7, 0], [5]), ([7, 8, 9], [5, 10])]:
+            with self.subTest(statuses=statuses):
+                outcomes = [(0, "licenses")] + [(rc, error if rc else "") for rc in statuses]
+                result = self.run_step(outcomes, "Install emulator SDK packages",
+                                       HOME=str(self.checkout), ANDROID_SDK_ROOT=sdk_root, IMAGE=image)
+                self.assertEqual(statuses[-1], result.returncode, result.stdout + result.stderr)
+                self.assertEqual([[root, "--licenses"]] + [install] * len(statuses),
+                                 self.read_calls(self.calls))
+                self.assert_attempts(1 + len(statuses), delays)
 
     def test_success_runs_once(self):
         result = self.run_step([(0, "BUILD SUCCESSFUL")])

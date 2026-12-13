@@ -11,6 +11,8 @@ release passes the installation-safety and physical-device checks.
   rows, so you can see which lists are selected.
 - Local VPN no longer asks you to apply an imported file twice. Other
   changes still need Apply, including an edited list with missing rules.
+- Home shows the current import progress when you return from Sources,
+  even if another list just finished updating.
 - Hebrew Home now reads Private DNS status and browser DNS warnings
   right-to-left, with a clearer settings label.
 - Release review checks the installed APK against the file being reviewed.

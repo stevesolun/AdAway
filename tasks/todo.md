@@ -17,6 +17,16 @@ Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
 
 ### Local VPN usability and release evidence: 13.5.17 candidate, 2026-12-13
 
+- [x] KT-HOME-005: on signed preflight `669193fcef85`, the same file
+  imported with no duplicate Apply, including returning from Home.
+  First and last entries matched; the next name had no rule. During
+  import, 312 DNS probes, maximum 73 ms, no lost VPN process. Home
+  initially replayed the last list's completion instead of parsing.
+  The Android 17 regression failed then passed after ordering statuses.
+- [x] KT-CI-001: one Android 17 worker failed on an unreadable NDK ZIP
+  before testing. Limit package installation to three attempts. All
+  19 connected workflow tests passed, including final failure and
+  no retries for Android test assertions.
 - [x] KT-IMP-009/010: signed preflight `821ac0f337ad` blocked the first
   and last of five million file entries, but still asked for Apply.
   An edited disabled list could instead return enabled with zero rules

@@ -265,6 +265,39 @@ public class HomeUpdateSignalErrorInstrumentedTest {
     }
 
     @Test(timeout = 60_000)
+    public void returningHomeShowsNewerFileProgressInsteadOfPreviousVpnRefresh() {
+        PreferenceHelper.setAbBlockMethod(context, AdBlockMethod.VPN);
+        MutableLiveData<OperationStatus> source =
+                (MutableLiveData<OperationStatus>) application.getSourceModel().getState();
+        MutableLiveData<OperationStatus> protection =
+                (MutableLiveData<OperationStatus>) application.getAdBlockModel().getState();
+        OperationStatus oldSource = source.getValue();
+        OperationStatus oldProtection = protection.getValue();
+        try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
+            scenario.onActivity(activity -> {
+                activity.navigateTo(R.id.nav_sources);
+                activity.getSupportFragmentManager().executePendingTransactions();
+                assertFalse(source.hasActiveObservers());
+                protection.setValue(new OperationStatus(R.string.status_filter_rules_updated));
+                source.setValue(new OperationStatus(R.string.status_parse_source, "document"));
+                activity.navigateTo(R.id.nav_home);
+            });
+            String parsing = context.getString(R.string.status_parse_source, "document");
+            waitForTextView(scenario, R.id.stateTextView, parsing);
+            scenario.recreate();
+            waitForTextView(scenario, R.id.stateTextView, parsing);
+            scenario.onActivity(activity -> protection.setValue(
+                    new OperationStatus(R.string.status_filter_rules_updated)));
+            waitForTextView(scenario, R.id.stateTextView, context.getString(R.string.status_filter_rules_updated));
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+                source.setValue(oldSource);
+                protection.setValue(oldProtection);
+            });
+        }
+    }
+
+    @Test(timeout = 60_000)
     public void finishedBackgroundRefreshReplacesSyncTextWithoutEnablingProtection() throws Exception {
         PreferenceHelper.setAbBlockMethod(context, AdBlockMethod.VPN);
         AdBlockModel vpn = application.getAdBlockModel();
