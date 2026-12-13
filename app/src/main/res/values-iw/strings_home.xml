@@ -74,12 +74,12 @@
     <string name="leak_status_mode_root">שיטת ההגנה: קובץ hosts עם הרשאת שורש</string>
     <string name="leak_status_mode_vpn_running">שיטת ההגנה: VPN פועל</string>
     <string name="leak_status_mode_vpn_stopped">שיטת ההגנה: נבחר VPN, אך הוא אינו פועל</string>
-    <string name="leak_status_private_dns_off">DNS פרטי: כבוי</string>
-    <string name="leak_status_private_dns_unknown">DNS פרטי: המצב אינו זמין</string>
-    <string name="leak_status_private_dns_auto">DNS פרטי: אוטומטי</string>
-    <string name="leak_status_private_dns_provider">DNS פרטי: %s</string>
+    <string name="leak_status_private_dns_off">מצב DNS פרטי: כבוי</string>
+    <string name="leak_status_private_dns_unknown">מצב DNS פרטי: לא זמין</string>
+    <string name="leak_status_private_dns_auto">מצב DNS פרטי: אוטומטי</string>
+    <string name="leak_status_private_dns_provider">ספק DNS פרטי: %s</string>
     <string name="leak_status_doh_limited">בקשות לספקי DoH נפוצים מנותבות דרך ה־VPN. שירותי DNS מוצפן אחרים עשויים לעקוף את הסינון.</string>
-    <string name="leak_status_doh_risk">DoH בדפדפן עשוי לעקוף את סינון ה־DNS</string>
+    <string name="leak_status_doh_risk">שימוש ב־DoH בדפדפן עשוי לעקוף את סינון ה־DNS</string>
     <plurals name="leak_status_excluded_user_apps">
         <item quantity="one">יישומים המוחרגים מה־VPN: %d</item>
         <item quantity="two">יישומים המוחרגים מה־VPN: %d</item>
@@ -90,7 +90,7 @@
     <string name="leak_status_excluded_system_all">כל יישומי המערכת מוחרגים</string>
     <string name="leak_status_excluded_system_browsers">כל יישומי המערכת מלבד דפדפנים מוחרגים</string>
     <string name="leak_status_strict_hint">להגנה מחמירה, יש להפעיל בהגדרות Android חיבור VPN קבוע וחסימת חיבורים ללא VPN.</string>
-    <string name="leak_status_private_dns_button">DNS פרטי</string>
+    <string name="leak_status_private_dns_button">הגדרות DNS פרטי</string>
     <string name="leak_status_vpn_button">הגדרות VPN</string>
 
     <!-- Error dialog -->

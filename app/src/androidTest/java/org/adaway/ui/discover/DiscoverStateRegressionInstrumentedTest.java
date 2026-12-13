@@ -668,6 +668,52 @@ public class DiscoverStateRegressionInstrumentedTest {
     }
 
     @Test
+    public void tabReturnKeepsTheFiltersThatExplainCheckedRows() {
+        networkLists = LISTS;
+        releaseRefresh.countDown();
+        seedSource(101, URL_A);
+        try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
+            enterDiscoverTab(scenario);
+            selectRegionalEnglishRows(scenario);
+            scenario.onActivity(a -> {
+                ((MaterialSwitch) a.findViewById(R.id.filterlistsCompatibleOnlySwitch)).setChecked(true);
+                ((MaterialSwitch) a.findViewById(R.id.filterlistsShowSubscribedSwitch)).setChecked(true);
+            });
+            waitForCount(scenario, 1);
+            assertChecked(scenario, 0, true);
+            scenario.onActivity(a -> a.findViewById(R.id.nav_sources).performClick());
+            waitForUi(scenario, "Sources replaced Discover", a ->
+                    a.findViewById(R.id.hosts_sources_list) != null &&
+                            a.findViewById(R.id.filterlistsRecyclerView) == null);
+            scenario.onActivity(a -> a.findViewById(R.id.nav_discover).performClick());
+            waitForUi(scenario, "Discover search restored", a ->
+                    a.findViewById(R.id.filterlistsSearchEditText) != null);
+            scenario.onActivity(a -> {
+                assertEquals("regional", ((EditText) a.findViewById(
+                        R.id.filterlistsSearchEditText)).getText().toString());
+                assertTrue(((MaterialSwitch) a.findViewById(R.id.filterlistsCompatibleOnlySwitch)).isChecked());
+                assertTrue(((MaterialSwitch) a.findViewById(R.id.filterlistsShowSubscribedSwitch)).isChecked());
+            });
+            waitForCount(scenario, 1);
+            assertChecked(scenario, 0, true);
+            scenario.onActivity(a -> {
+                assertTrue(chip(a, 7).isChecked());
+                assertEquals("English", ((Spinner) a.findViewById(R.id.languageSpinner)).getSelectedItem());
+                assertTrue(a.findViewById(R.id.filterlistsRemoveVisibleButton).isEnabled());
+                ((MaterialSwitch) a.findViewById(R.id.filterlistsShowSubscribedSwitch)).setChecked(false);
+                ((MaterialSwitch) a.findViewById(R.id.filterlistsCompatibleOnlySwitch)).setChecked(false);
+            });
+            waitForCount(scenario, 2);
+            assertChecked(scenario, 0, true);
+            assertChecked(scenario, 1, false);
+        }
+        try (ActivityScenario<HomeActivity> fresh = ActivityScenario.launch(HomeActivity.class)) {
+            enterDiscoverTab(fresh);
+            assertChecked(fresh, 0, false);
+        }
+    }
+
+    @Test
     public void idleTabReturnKeepsOnlyUnprunedChecksUntilActivityFinishes() {
         networkLists = LISTS;
         releaseRefresh.countDown();

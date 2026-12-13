@@ -14,8 +14,10 @@ import org.adaway.db.entity.HostsSource
 import org.adaway.db.entity.SourceType.FILE
 import org.adaway.helper.PreferenceHelper
 import org.adaway.model.adblocking.AdBlockMethod.ROOT
+import org.adaway.model.adblocking.AdBlockMethod.VPN
 import org.adaway.model.error.HostError.UPDATE_IN_PROGRESS
 import org.adaway.model.error.HostErrorException
+import org.adaway.model.source.PendingSourceApply.FileChange
 
 /** Re-read a saved document without network access, a global refresh, or starting protection. */
 class FileSourceImportWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
@@ -26,7 +28,8 @@ class FileSourceImportWorker(context: Context, params: WorkerParameters) : Worke
         return try {
             app.sourceOperations.acquire().use {
                 if (isStopped) return Result.retry()
-                val source = AppDatabase.getInstance(app).hostsSourceDao().getById(id).orElse(null)
+                val sources = AppDatabase.getInstance(app).hostsSourceDao()
+                val source = sources.getById(id).orElse(null)
                 // A delayed job must not fetch a replacement URL or clear a disabled source.
                 if (source == null || !source.isEnabled || source.type != FILE ||
                     expected != SourceApplyState.fingerprint(listOf(source))
@@ -36,7 +39,18 @@ class FileSourceImportWorker(context: Context, params: WorkerParameters) : Worke
                 if (PreferenceHelper.getAdBlockMethod(app) == ROOT) {
                     app.getPendingSourceApply().requireSeparateApply()
                 }
-                app.getSourceModel().retrieveHostsSourceWithReceipt(id)
+                val receipt = app.getSourceModel().retrieveHostsSourceWithReceipt(id)
+                val before = inputData.getString(BASELINE)
+                val after = inputData.getString(TARGET)
+                val revision = inputData.getLong(REVISION, -1L)
+                val pending = app.getPendingSourceApply()
+                if (!isStopped && receipt == expected && before != null && after != null && before != after &&
+                    revision >= 0 && revision == pending.settledSelectionRevision() &&
+                    PreferenceHelper.getAdBlockMethod(app) == VPN &&
+                    after == SourceApplyState.fingerprint(sources.getAll())
+                ) {
+                    pending.vpnFileImport.postValue(FileChange(before, after, revision))
+                }
                 Result.success()
             }
         } catch (error: HostErrorException) {
@@ -48,12 +62,18 @@ class FileSourceImportWorker(context: Context, params: WorkerParameters) : Worke
     companion object {
         private const val SOURCE_ID = "file_source_id"
         private const val CONFIGURATION = "file_configuration"
+        private const val BASELINE = "file_baseline"
+        private const val TARGET = "file_target"
+        private const val REVISION = "file_selection_revision"
 
-        internal fun enqueue(context: Context, source: HostsSource) {
+        internal fun enqueue(context: Context, source: HostsSource, change: FileChange?) {
             val request = OneTimeWorkRequest.Builder(FileSourceImportWorker::class.java)
                 .setInputData(Data.Builder()
                     .putInt(SOURCE_ID, source.id)
                     .putString(CONFIGURATION, SourceApplyState.fingerprint(listOf(source)))
+                    .putString(BASELINE, change?.before)
+                    .putString(TARGET, change?.after)
+                    .putLong(REVISION, change?.revision ?: -1L)
                     .build())
                 .setConstraints(Constraints.Builder().setRequiresStorageNotLow(true).build())
                 .build()

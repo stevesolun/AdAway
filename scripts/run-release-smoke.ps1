@@ -218,7 +218,7 @@ $deviceLines = @(& $adb devices | Select-String "`tdevice$" | ForEach-Object {
 })
 if (-not [string]::IsNullOrWhiteSpace($DeviceSerial)) {
     if ($deviceLines -notcontains $DeviceSerial) {
-        Fail "Requested device '$DeviceSerial' is not attached and ready."
+        Fail "Requested device is not attached and ready."
     }
     $serial = $DeviceSerial
 } else {
@@ -237,23 +237,36 @@ if ($serial.StartsWith("emulator-") -or $kernelQemu -eq "1" -or $bootQemu -eq "1
     Fail "Release smoke must run on a real physical device, not an emulator."
 }
 
-Write-Host "Running adb install for $PackageName on $serial..."
+Write-Host "Running adb install for $PackageName on the selected device..."
 Assert-ApkUnchanged
 & $adb @adbTarget install -r $apk.Path
 if ($LASTEXITCODE -ne 0) {
     Fail "adb install failed for $($apk.Path)."
 }
 
+$installed = & $adb @adbTarget shell 'pm path org.adaway | cut -d: -f2 | xargs sha256sum'
+if ($LASTEXITCODE -ne 0 -or @($installed).Count -ne 1 -or
+        $installed -cnotmatch "^$apkSha256\s+/data/app/\S+/base\.apk$") {
+    Fail "Installed APK does not match the verified release."
+}
+
 & $adb @adbTarget shell am force-stop $PackageName | Out-Null
-& $adb @adbTarget shell monkey -p $PackageName -c android.intent.category.LAUNCHER 1 | Out-Null
-if ($LASTEXITCODE -ne 0) {
-    Fail "Failed to launch $PackageName with monkey."
+if ($LASTEXITCODE -ne 0) { Fail "Failed to force-stop $PackageName before launch." }
+$launch = & $adb @adbTarget shell am start -W -n org.adaway/.ui.home.HomeActivity
+if ($LASTEXITCODE -ne 0 -or $launch -cnotcontains "Status: ok") {
+    Fail "Failed to launch $PackageName."
 }
 
 Start-Sleep -Seconds $LaunchWaitSeconds
-$launchPid = (& $adb @adbTarget shell pidof $PackageName).Trim()
-if ([string]::IsNullOrWhiteSpace($launchPid)) {
+$launchPid = & $adb @adbTarget shell pidof $PackageName
+if ($LASTEXITCODE -ne 0 -or @($launchPid).Count -ne 1 -or $launchPid -notmatch '^[1-9][0-9]*$') {
     Fail "$PackageName is not running after launch."
+}
+# First run can forward Home to onboarding. Both must stay inside AdAway.
+$focus = & $adb @adbTarget shell 'dumpsys window | grep mCurrentFocus'
+if ($LASTEXITCODE -ne 0 -or @($focus).Count -ne 1 -or
+        $focus -cnotmatch 'mCurrentFocus=Window\{[^}]*\sorg\.adaway/') {
+    Fail "$PackageName did not stay in the foreground."
 }
 
 Write-ReleaseSmokeReport `
@@ -264,4 +277,4 @@ Write-ReleaseSmokeReport `
     -SignerCertificateSha256 $actualCertSha256 `
     -DeviceSerialHash (Get-Sha256Hex $serial) `
     -LaunchPid $launchPid
-Write-Host "Release smoke passed for $PackageName on $serial (pid $launchPid)."
+Write-Host "Release smoke passed for $PackageName on the selected device (pid $launchPid)."

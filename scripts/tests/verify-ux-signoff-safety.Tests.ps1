@@ -145,6 +145,15 @@ try {
     Test-Packet "hidden packet" ("<!--`n" + $complete + "`n-->") $false "HTML comments"
     Test-Packet "example packet" ('```markdown' + "`n" + $complete + '`n```') $false "Fenced blocks"
     Test-Packet "blank reviewer" $complete $false "Reviewer is required" " "
+    $apkHash = 'ab' * 32
+    Write-UxMatrixReviewManifest -Directory $output -ApkSha256 $apkHash | Out-Null
+    $reviewed = (Get-Content -Raw -LiteralPath (Join-Path $output "ux-matrix-review.md")).Replace("[ ]", "[x]")
+    $header = "- APK SHA-256: $apkHash"
+    Test-Packet "release APK packet" $reviewed $true
+    Assert-True ((Get-Content -LiteralPath $report) -ccontains $header) "Missing reviewed APK digest"
+    Test-Packet "malformed APK digest" $reviewed.Replace($header, "- APK SHA-256: xyz") $false "APK SHA-256"
+    Test-Packet "duplicate APK digest" $reviewed.Replace($header, "$header`n$header") $false "APK SHA-256"
+    Test-Packet "misplaced APK digest" ($reviewed.Replace($header, "") + "`n$header") $false "APK SHA-256"
     $env:GITHUB_SHA = "fedcba9876543210fedcba9876543210fedcba98"
     Test-Packet "source drift" $complete $false "does not match"
     Write-Host "PASS: $script:Passed UX sign-off safety scenarios (generator-backed; no adb/Gradle)"

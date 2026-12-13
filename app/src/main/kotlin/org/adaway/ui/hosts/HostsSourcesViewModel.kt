@@ -14,6 +14,7 @@ import org.adaway.helper.PreferenceHelper
 import org.adaway.model.adblocking.AdBlockMethod
 import org.adaway.model.error.HostError.VPN_PERMISSION_REQUIRED
 import org.adaway.model.error.HostErrorException
+import org.adaway.model.source.PendingSourceApply.FileChange
 import org.adaway.model.source.SourceApplyState
 import org.adaway.util.AppExecutors
 import org.adaway.vpn.VpnServiceControls
@@ -99,6 +100,21 @@ open class HostsSourcesViewModel(application: Application, state: SavedStateHand
 
     open fun getApplyStatus(): LiveData<ApplyStatus> = mApplyStatus
 
+    internal val vpnFileImport: LiveData<FileChange?> get() = mPendingApply.vpnFileImport
+
+    @UiThread
+    internal fun onVpnFileImported() {
+        if (consumeFileImport()) publishStatus(currentStatus())
+    }
+
+    private fun consumeFileImport(): Boolean {
+        val change = vpnFileImport.value ?: return false
+        if (mObservedConfiguration != change.after) return false
+        // Do not replay an old completion if the same rows are restored later.
+        mPendingApply.vpnFileImport.value = null
+        return acknowledgeVpnChange(change.before, change.after, change.revision)
+    }
+
     @UiThread
     @JvmSuppressWildcards
     open fun onSourcesChanged(sources: List<HostsSource>?) {
@@ -126,24 +142,32 @@ open class HostsSourcesViewModel(application: Application, state: SavedStateHand
         }
         mApplyState.updateSources(sources)
         if (status == ApplyStatus.APPROVAL_REQUIRED && !mApplyState.hasMatchingDownload()) status = ApplyStatus.IDLE
+        // Room may deliver the edited rows after the worker finishes or the tab reopens.
+        consumeFileImport()
         publishStatus(if (acknowledgeEstablishedDownload()) ApplyStatus.SUCCEEDED else status)
     }
 
     private fun currentStatus(): ApplyStatus = checkNotNull(mApplyStatus.value)
 
-    /** A local VPN deletion needs no download or tunnel start. Only advance its own clean baseline. */
     @UiThread
     internal fun onVpnRemovalRebuilt(baseline: String, after: String, revision: Long) {
+        // Only Room can tell us what is currently selected, especially after a delayed retry.
+        if (acknowledgeVpnChange(baseline, after, revision) && mObservedConfiguration == after) {
+            publishStatus(currentStatus())
+        }
+    }
+
+    /** Local VPN edits need no tunnel restart. Only advance their own clean baseline. */
+    private fun acknowledgeVpnChange(baseline: String, after: String, revision: Long): Boolean {
         if (mCleared || currentStatus() == ApplyStatus.RUNNING || revision < 0 ||
             revision != mPendingApply.settledSelectionRevision() ||
             mApplyState.getAppliedConfiguration() != baseline || mApplyState.isUncertainOnRestore() ||
             mApplyState.getDownloadedWorkToRestore() != null ||
             PreferenceHelper.getAdBlockMethod(getApplication()) != AdBlockMethod.VPN
-        ) return
-        if (mPendingApply.read()?.let { it != baseline } == true) return
+        ) return false
+        if (mPendingApply.read()?.let { it != baseline } == true) return false
         mApplyState.applied(after)
-        // Only Room can tell us what is currently selected, especially after a delayed retry.
-        if (mObservedConfiguration == after) publishStatus(currentStatus())
+        return true
     }
 
     @UiThread

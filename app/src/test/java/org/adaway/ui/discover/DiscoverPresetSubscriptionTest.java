@@ -422,8 +422,8 @@ public class DiscoverPresetSubscriptionTest {
         assertTrue("Subscribed-only filter must be available without adding another tall row.",
                 layout.contains("filterlistsShowSubscribedSwitch")
                         && strings.contains("Show subscribed")
-                        && source.contains("subscribedOnly = checked")
-                        && source.contains("if (subscribedOnly && !isSummarySubscribed(summary)) continue"));
+                        && source.contains("filters.subscribedOnly = checked")
+                        && source.contains("if (filters.subscribedOnly && !isSummarySubscribed(summary)) continue"));
         assertTrue("Compatible-only switch must keep a 48dp touch target.",
                 xmlTagById(layout, "filterlistsCompatibleOnlySwitch")
                         .contains("android:minHeight=\"48dp\""));
@@ -537,9 +537,9 @@ public class DiscoverPresetSubscriptionTest {
                         && source.contains("IntArray(selected.size) { selected[it].id }"));
         assertTrue("All-directory subscribe must clear text, tag, language, and id filters.",
                 subscribe.contains("if (allDirectory) null else getCurrentSearchQuery()")
-                        && subscribe.contains("if (allDirectory) 0 else selectedTagId")
-                        && subscribe.contains("if (allDirectory) 0 else selectedLanguageId")
-                        && subscribe.contains("!allDirectory && compatibleOnly"));
+                        && subscribe.contains("if (allDirectory) 0 else filters.tagId")
+                        && subscribe.contains("if (allDirectory) 0 else filters.languageId")
+                        && subscribe.contains("!allDirectory && filters.compatibleOnly"));
         assertTrue("Subscribe confirmation must count the selected scope for that command.",
                 source.contains("val scope = if (allDirectory) all else getSelectedSummariesForBulkScope()")
                         && source.contains("val safeCount = countCompatible(scope)"));

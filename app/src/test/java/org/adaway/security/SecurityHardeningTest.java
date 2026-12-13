@@ -974,7 +974,7 @@ public class SecurityHardeningTest {
                         smokeScript.contains("ro.boot.qemu"));
         assertTrue("Release smoke must install and launch the APK.",
                 smokeScript.contains("adb install") &&
-                        smokeScript.contains("monkey -p") &&
+                        smokeScript.contains("am start -W -n org.adaway/.ui.home.HomeActivity") &&
                         smokeScript.contains("pidof"));
         assertTrue("Release smoke must default to the production package.",
                 smokeScript.contains("org.adaway"));
@@ -1110,7 +1110,8 @@ public class SecurityHardeningTest {
     public void atk34_releaseSmokeReportRecordsPhysicalLaunchWithoutSerialLeak()
             throws Exception {
         ReleaseArtifactTestHarness.run(repoDir(),
-                "test_smoke_physical_report_binds_identity_and_redacts_serial");
+                "test_smoke_physical_report_binds_identity_and_redacts_serial",
+                "test_smoke_requires_installed_apk_and_foreground_launch");
     }
 
     @Test

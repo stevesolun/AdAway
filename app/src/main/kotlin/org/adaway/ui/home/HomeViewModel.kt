@@ -82,8 +82,8 @@ open class HomeViewModel(application: Application) : AndroidViewModel(applicatio
         hostEntryDao = database.hostEntryDao()
 
         homeApplied.addSource(adBlockModel.isApplied()) { homeApplied.value = it }
-        state.addSource(sourceModel.getState()) { state.value = it }
-        state.addSource(adBlockModel.getState()) { state.value = it }
+        state.addSource(sourceModel.getState(), ::showStatus)
+        state.addSource(adBlockModel.getState(), ::showStatus)
         state.addSource(sourceModel.getMetadataCheckMessage()) { message ->
             if (checkingSources) {
                 checkingSources = message == R.string.status_check
@@ -96,6 +96,12 @@ open class HomeViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     open fun isAdBlocked(): LiveData<Boolean?> = homeApplied
+
+    // Reopening Home replays both models in observer order, not publication order.
+    private fun showStatus(status: OperationStatus?) {
+        val current = state.value
+        if (status == null || current == null || status.sequence > current.sequence) state.value = status
+    }
 
     @MainThread
     open fun reconcileVpnProtection() {

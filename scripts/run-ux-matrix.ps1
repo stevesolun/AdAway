@@ -1,8 +1,10 @@
 <#
 .SYNOPSIS
-Captures UX variants on an explicitly authorized disposable emulator. App data is erased.
+Captures UX variants on a disposable emulator. Only debug capture erases app data.
 .EXAMPLE
 ./scripts/run-ux-matrix.ps1 -DeviceSerial emulator-5554 -AllowDestructiveCapture
+.EXAMPLE
+./scripts/run-ux-matrix.ps1 -DeviceSerial emulator-5554 -ReleaseApk ./release/AdAway_13.5.0.apk -OutputDir ./release-ux
 #>
 param(
     [string]$AndroidHome = $env:ANDROID_HOME,
@@ -10,6 +12,7 @@ param(
     [string]$OutputDir = "app/build/reports/ux-matrix",
     [int]$InstrumentationTimeoutSeconds = 300,
     [string]$DeviceSerial,
+    [ValidateNotNullOrEmpty()][string]$ReleaseApk,
     [switch]$AllowDestructiveCapture
 )
 
@@ -88,7 +91,7 @@ function Find-GradleWrapper {
 }
 
 $adb = Find-CommandOrSdkTool "adb" "platform-tools/adb"
-$gradle = Find-GradleWrapper
+$gradle = if (-not $ReleaseApk) { Find-GradleWrapper }
 $appPackage = "org.adaway"
 $testRunner = "org.adaway.test/androidx.test.runner.AndroidJUnitRunner"
 $appApk = "app/build/outputs/apk/debug/app-debug.apk"
@@ -164,7 +167,14 @@ function Authorize-CaptureDevice {
                 "-AllowDestructiveCapture for a disposable emulator. Physical devices are refused."
     }
 
-    # These probes are read-only and always target the explicitly selected serial.
+    Assert-SelectedEmulator
+    $script:AuthorizedDeviceSerial = $DeviceSerial
+}
+
+function Assert-SelectedEmulator {
+    if ($DeviceSerial -cnotmatch '^emulator-[0-9]+$') {
+        throw "Specify -DeviceSerial emulator-PORT. Physical devices are refused."
+    }
     $state = & $adb -s $DeviceSerial get-state
     if ($LASTEXITCODE -ne 0 -or ($state -join "`n").Trim() -cne "device") {
         throw "Selected emulator is not ready: $DeviceSerial"
@@ -173,7 +183,6 @@ function Authorize-CaptureDevice {
     if ($LASTEXITCODE -ne 0 -or ($qemu -join "`n").Trim() -cne "1") {
         throw "Selected serial is not a verified emulator: $DeviceSerial"
     }
-    $script:AuthorizedDeviceSerial = $DeviceSerial
 }
 
 function Get-AuthorizedDeviceSerial {
@@ -351,7 +360,7 @@ function Get-SourceCommit {
 }
 
 function Write-UxMatrixReviewManifest {
-    param([string]$Directory = $OutputDir)
+    param([string]$Directory = $OutputDir, [string]$ApkSha256)
 
     New-Item -ItemType Directory -Force $Directory | Out-Null
     $manifestPath = Join-Path $Directory "ux-matrix-review.md"
@@ -362,7 +371,12 @@ function Write-UxMatrixReviewManifest {
     $lines.Add("")
     $lines.Add("Generated: $(Get-Date -Format o)")
     $lines.Add("- Source commit: $(Get-SourceCommit)")
-    $lines.Add("- Capture: VPN method; rendered locale, direction and font scale checked in each activity.")
+    if ($ApkSha256) {
+        $lines.Add("- APK SHA-256: $ApkSha256")
+        $lines.Add("- Capture: manual VPN review; reviewer must check locale, direction and font scale.")
+    } else {
+        $lines.Add("- Capture: debug VPN method; rendered locale, direction and font scale checked in each activity.")
+    }
     $lines.Add("")
     $lines.Add("Manual sign-off checklist:")
     $lines.Add("- [ ] Text is readable without clipping, ellipsizing, or overlap.")
@@ -396,6 +410,63 @@ function Write-UxMatrixReviewManifest {
     if ($missingScreens.Count -gt 0) {
         throw "UX matrix review packet is missing screenshots: $($missingScreens -join ', ')"
     }
+}
+
+function Get-EmulatorSession {
+    # An emulator port can be reused while a reviewer is waiting at a prompt.
+    $boot = & $adb -s $DeviceSerial shell cat /proc/sys/kernel/random/boot_id
+    if ($LASTEXITCODE -ne 0 -or @($boot).Count -ne 1 -or
+            $boot -cnotmatch '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$') {
+        throw "Could not verify the emulator session."
+    }
+    return $boot
+}
+
+function Assert-ReleaseScreen([string]$ApkSha256, [string]$Session) {
+    if ((Get-EmulatorSession) -cne $Session) { throw "Emulator session changed during review." }
+    # A direct APK is a single file. Refuse split or changed installs and other foreground apps.
+    $installed = & $adb -s $DeviceSerial shell 'pm path org.adaway | cut -d: -f2 | xargs sha256sum'
+    if ($LASTEXITCODE -ne 0 -or @($installed).Count -ne 1 -or
+            $installed -cnotmatch "^$ApkSha256\s+/data/app/\S+/base\.apk$") {
+        throw "Installed AdAway APK does not match the supplied APK."
+    }
+    $focus = & $adb -s $DeviceSerial shell 'dumpsys window | grep mCurrentFocus'
+    if ($LASTEXITCODE -ne 0 -or @($focus).Count -ne 1 -or
+            $focus -cnotmatch 'mCurrentFocus=Window\{[^}]*\sorg\.adaway/') {
+        throw "AdAway must be the foreground app for capture."
+    }
+}
+
+function Invoke-ReleaseUxMatrix {
+    if ($AllowDestructiveCapture) { throw "Do not authorize destructive capture with -ReleaseApk." }
+    if (Test-Path -LiteralPath $OutputDir) { throw "Use a fresh output directory for release review." }
+    $digest = (Get-FileHash -LiteralPath $ReleaseApk -Algorithm SHA256).Hash.ToLowerInvariant()
+    Assert-SelectedEmulator
+    $session = Get-EmulatorSession
+    # Capture onboarding in every locale before the reviewer advances past first run.
+    foreach ($onboarding in @($true, $false)) {
+        foreach ($variant in $UxMatrixVariantSpecs) {
+            $target = Join-Path $OutputDir $variant.Name
+            if ($onboarding) { New-Item -ItemType Directory $target | Out-Null }
+            foreach ($screen in $UxMatrixScreens) {
+                if (($screen -eq 'onboarding') -ne $onboarding) { continue }
+                if ((Read-Host "$($variant.Label) / $screen - type y to capture") -cne "y") {
+                    throw "Release review cancelled."
+                }
+                Assert-ReleaseScreen $digest $session
+                $encoded = & $adb -s $DeviceSerial shell 'screencap -p | base64'
+                if ($LASTEXITCODE -ne 0) { throw "Could not capture PNG." }
+                Assert-ReleaseScreen $digest $session
+                $png = [Convert]::FromBase64String($encoded -join '')
+                if ($png.Length -lt 45 -or [BitConverter]::ToString($png, 0, 8) -ne '89-50-4E-47-0D-0A-1A-0A' -or
+                        [BitConverter]::ToString($png, $png.Length - 8, 8) -ne '49-45-4E-44-AE-42-60-82') {
+                    throw "Incomplete PNG for $screen."
+                }
+                [IO.File]::WriteAllBytes((Join-Path $target "$screen.png"), $png)
+            }
+        }
+    }
+    Write-UxMatrixReviewManifest -Directory $OutputDir -ApkSha256 $digest
 }
 
 function Set-DeviceState {
@@ -485,5 +556,5 @@ function Invoke-UxMatrix {
 }
 
 if ($MyInvocation.InvocationName -ne ".") {
-    Invoke-UxMatrix
+    if ($ReleaseApk) { Invoke-ReleaseUxMatrix } else { Invoke-UxMatrix }
 }

@@ -73,11 +73,7 @@ open class DiscoverFilterListsFragment : Fragment() {
     private lateinit var tab: TabSelection
     private lateinit var selectedListIds: MutableSet<Int>
 
-    private var selectedTagId = 0
-    private var selectedLanguageId = 0
-    private var compatibleOnly = false
-    private var subscribedOnly = false
-    private var searchQuery = ""
+    private var filters = DirectoryFilters()
     private var directorySnapshotLoaded = false
     private var subscriptionsLoaded = false
     private var viewStateRestored = false
@@ -106,8 +102,17 @@ open class DiscoverFilterListsFragment : Fragment() {
         notifyFilterListRowsChanged()
     }
 
-    /** Bottom navigation replaces Discover. Keep its checks only for this activity. */
+    internal class DirectoryFilters {
+        var tagId = 0
+        var languageId = 0
+        var query = ""
+        var compatibleOnly = false
+        var subscribedOnly = false
+    }
+
+    /** Bottom navigation replaces Discover. Keep the checks and their filters together for this activity. */
     class TabSelection : ViewModel() {
+        internal val filters = DirectoryFilters()
         internal val checkedIds = hashSetOf<Int>()
         internal val additions = mutableMapOf<Int, PendingAddition>()
         internal val additionResult = MutableLiveData<AdditionResult?>()
@@ -146,6 +151,7 @@ open class DiscoverFilterListsFragment : Fragment() {
         super.onCreate(savedInstanceState)
         tab = ViewModelProvider(requireActivity())[TabSelection::class.java]
         selectedListIds = if (parentFragment is DiscoverFragment) {
+            filters = tab.filters
             tab.checkedIds
         } else {
             hashSetOf()
@@ -155,21 +161,21 @@ open class DiscoverFilterListsFragment : Fragment() {
             selectedListIds.clear()
             selectedListIds.addAll(ids)
         }
-        selectedTagId = savedInstanceState.getInt(STATE_TAG_ID)
-        selectedLanguageId = savedInstanceState.getInt(STATE_LANGUAGE_ID)
-        searchQuery = savedInstanceState.getString(STATE_QUERY).orEmpty()
-        compatibleOnly = savedInstanceState.getBoolean(STATE_COMPATIBLE_ONLY)
-        subscribedOnly = savedInstanceState.getBoolean(STATE_SUBSCRIBED_ONLY)
+        filters.tagId = savedInstanceState.getInt(STATE_TAG_ID)
+        filters.languageId = savedInstanceState.getInt(STATE_LANGUAGE_ID)
+        filters.query = savedInstanceState.getString(STATE_QUERY).orEmpty()
+        filters.compatibleOnly = savedInstanceState.getBoolean(STATE_COMPATIBLE_ONLY)
+        filters.subscribedOnly = savedInstanceState.getBoolean(STATE_SUBSCRIBED_ONLY)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putIntegerArrayList(STATE_SELECTED_IDS, ArrayList(selectedListIds))
-        outState.putInt(STATE_TAG_ID, selectedTagId)
-        outState.putInt(STATE_LANGUAGE_ID, selectedLanguageId)
-        outState.putString(STATE_QUERY, searchQuery)
-        outState.putBoolean(STATE_COMPATIBLE_ONLY, compatibleOnly)
-        outState.putBoolean(STATE_SUBSCRIBED_ONLY, subscribedOnly)
+        outState.putInt(STATE_TAG_ID, filters.tagId)
+        outState.putInt(STATE_LANGUAGE_ID, filters.languageId)
+        outState.putString(STATE_QUERY, filters.query)
+        outState.putBoolean(STATE_COMPATIBLE_ONLY, filters.compatibleOnly)
+        outState.putBoolean(STATE_SUBSCRIBED_ONLY, filters.subscribedOnly)
     }
 
     override fun onCreateView(
@@ -193,21 +199,21 @@ open class DiscoverFilterListsFragment : Fragment() {
         adapter = Adapter()
         views.filterlistsRecyclerView.adapter = adapter
 
-        views.filterlistsSearchEditText.setText(searchQuery)
-        views.filterlistsCompatibleOnlySwitch.isChecked = compatibleOnly
-        views.filterlistsShowSubscribedSwitch.isChecked = subscribedOnly
+        views.filterlistsSearchEditText.setText(filters.query)
+        views.filterlistsCompatibleOnlySwitch.isChecked = filters.compatibleOnly
+        views.filterlistsShowSubscribedSwitch.isChecked = filters.subscribedOnly
         // Restore the semantic language ID, never a position in an older metadata adapter.
         views.languageSpinner.isSaveEnabled = false
         views.filterlistsSearchEditText.doOnTextChanged { text, _, _, _ ->
-            searchQuery = text?.toString().orEmpty()
+            filters.query = text?.toString().orEmpty()
             filter()
         }
         views.filterlistsCompatibleOnlySwitch.setOnCheckedChangeListener { _, checked ->
-            compatibleOnly = checked
+            filters.compatibleOnly = checked
             filter()
         }
         views.filterlistsShowSubscribedSwitch.setOnCheckedChangeListener { _, checked ->
-            subscribedOnly = checked
+            filters.subscribedOnly = checked
             filter()
         }
 
@@ -233,7 +239,7 @@ open class DiscoverFilterListsFragment : Fragment() {
             removalRunning = running
             if (running) activeSnackbar?.dismiss()
             if (committed.isNotEmpty()) subscriptions = subscriptions.without(committed)
-            if (subscribedOnly && committed.isNotEmpty()) filter() else refreshBulkActionsState()
+            if (filters.subscribedOnly && committed.isNotEmpty()) filter() else refreshBulkActionsState()
             notifyFilterListRowsChanged()
         }
         observeSubscriptions(views)
@@ -243,7 +249,7 @@ open class DiscoverFilterListsFragment : Fragment() {
             // Room's projection can still be queued. Keep this exact row reversible in the meantime.
             result.committed?.let { subscriptions = subscriptions.withAdded(it) }
             refreshProgress()
-            if (subscribedOnly && result.committed != null) filter() else {
+            if (filters.subscribedOnly && result.committed != null) filter() else {
                 refreshBulkActionsState()
                 notifyFilterListRowChanged(result.id)
             }
@@ -305,7 +311,7 @@ open class DiscoverFilterListsFragment : Fragment() {
                     if (sourceRows.value !== sources) return@runOnMainThreadIfAdded
                     subscriptionsLoaded = true
                     subscriptions = projected
-                    if (subscribedOnly) {
+                    if (filters.subscribedOnly) {
                         filter()
                     } else {
                         refreshBulkActionsState()
@@ -470,18 +476,18 @@ open class DiscoverFilterListsFragment : Fragment() {
         val group = binding?.tagChipGroup ?: return
         group.removeAllViews()
         // A removed tag must not leave a filter active with no matching chip.
-        if (tags.none { it.id == selectedTagId }) selectedTagId = 0
+        if (tags.none { it.id == filters.tagId }) filters.tagId = 0
 
         fun addChip(id: Int, label: String) {
             val chip = Chip(group.context)
             chip.text = label
             chip.isCheckable = true
             chip.isSaveEnabled = false
-            chip.isChecked = selectedTagId == id
+            chip.isChecked = filters.tagId == id
             chip.tag = id
             chip.setOnCheckedChangeListener { _, checked ->
                 if (checked) {
-                    selectedTagId = id
+                    filters.tagId = id
                     filter()
                 }
             }
@@ -497,9 +503,9 @@ open class DiscoverFilterListsFragment : Fragment() {
         var selectedPosition = 0
         for (language in languages) {
             items.add(language.name)
-            if (language.id == selectedLanguageId) selectedPosition = items.lastIndex
+            if (language.id == filters.languageId) selectedPosition = items.lastIndex
         }
-        if (selectedPosition == 0) selectedLanguageId = 0
+        if (selectedPosition == 0) filters.languageId = 0
 
         spinner.onItemSelectedListener = null
         spinner.adapter = ArrayAdapter(spinner.context, android.R.layout.simple_spinner_item, items).apply {
@@ -509,8 +515,8 @@ open class DiscoverFilterListsFragment : Fragment() {
         spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>, view: View?, position: Int, id: Long) {
                 val languageId = languages.getOrNull(position - 1)?.id ?: 0
-                if (selectedLanguageId != languageId) {
-                    selectedLanguageId = languageId
+                if (filters.languageId != languageId) {
+                    filters.languageId = languageId
                     filter()
                 }
             }
@@ -530,16 +536,16 @@ open class DiscoverFilterListsFragment : Fragment() {
                 !summary.name.orEmpty().lowercase(Locale.ROOT).contains(query) &&
                 !summary.description.orEmpty().lowercase(Locale.ROOT).contains(query)
             ) continue
-            if (selectedTagId != 0 && summary.tagIds?.contains(selectedTagId) != true) continue
-            if (selectedLanguageId != 0 && summary.languageIds?.contains(selectedLanguageId) != true) continue
-            if (compatibleOnly && !isAdAwayCompatible(summary.syntaxIds)) continue
-            if (subscribedOnly && !isSummarySubscribed(summary)) continue
+            if (filters.tagId != 0 && summary.tagIds?.contains(filters.tagId) != true) continue
+            if (filters.languageId != 0 && summary.languageIds?.contains(filters.languageId) != true) continue
+            if (filters.compatibleOnly && !isAdAwayCompatible(summary.syntaxIds)) continue
+            if (filters.subscribedOnly && !isSummarySubscribed(summary)) continue
             next.add(summary)
         }
 
         // Initial empty adapters/DAO delivery are not evidence that restored IDs disappeared.
         if (selectedListIds.isNotEmpty() && directorySnapshotLoaded && viewStateRestored &&
-            (!subscribedOnly || subscriptionsLoaded)
+            (!filters.subscribedOnly || subscriptionsLoaded)
         ) {
             selectedListIds.retainAll(next.mapTo(hashSetOf()) { it.id })
         }
@@ -548,7 +554,7 @@ open class DiscoverFilterListsFragment : Fragment() {
         updateFilterListsState()
     }
 
-    private fun getCurrentSearchQuery() = searchQuery.lowercase(Locale.ROOT).trim { it <= ' ' }
+    private fun getCurrentSearchQuery() = filters.query.lowercase(Locale.ROOT).trim { it <= ' ' }
 
     private fun updateFilteredRows(next: List<ListSummary>, labelsChanged: Boolean) {
         val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
@@ -589,8 +595,8 @@ open class DiscoverFilterListsFragment : Fragment() {
 
     private fun updateFilterListsState() {
         val views = binding ?: return
-        val hasActiveFilters = searchQuery.trim { it <= ' ' }.isNotEmpty() || selectedTagId != 0 ||
-            selectedLanguageId != 0 || compatibleOnly || subscribedOnly
+        val hasActiveFilters = filters.query.trim { it <= ' ' }.isNotEmpty() || filters.tagId != 0 ||
+            filters.languageId != 0 || filters.compatibleOnly || filters.subscribedOnly
         val state = FilterListsUiState.resolve(
             directoryLoading, directoryLoadFailed, all.size, filtered.size, hasActiveFilters,
         )
@@ -707,7 +713,7 @@ open class DiscoverFilterListsFragment : Fragment() {
                 if (!finishRowOpen(request)) return@runOnMainThreadIfAdded
                 if (existing != target || savedSource(summary) != target) {
                     if (existing != target) subscriptions = subscriptions.without(setOf(target))
-                    if (subscribedOnly) filter() else refreshBulkActionsState()
+                    if (filters.subscribedOnly) filter() else refreshBulkActionsState()
                     notifyFilterListRowChanged(summary.id)
                     showSnackbar(getString(R.string.filterlists_not_subscribed))
                     return@runOnMainThreadIfAdded
@@ -887,9 +893,9 @@ open class DiscoverFilterListsFragment : Fragment() {
         }
         val appContext = requireContext().applicationContext
         val query = if (allDirectory) null else getCurrentSearchQuery()
-        val tagId = if (allDirectory) 0 else selectedTagId
-        val languageId = if (allDirectory) 0 else selectedLanguageId
-        val safeOnly = !allDirectory && compatibleOnly
+        val tagId = if (allDirectory) 0 else filters.tagId
+        val languageId = if (allDirectory) 0 else filters.languageId
+        val safeOnly = !allDirectory && filters.compatibleOnly
         prepareBulk(views) {
             if (selectedIds != null && selectedIds.size > FilterListsSubscribeAllWorker.MAX_INLINE_SCOPE_IDS) {
                 FilterListsSubscribeAllWorker.buildPersistedScopeInput(appContext, safeOnly, selectedIds)

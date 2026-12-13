@@ -12,9 +12,13 @@ import org.adaway.R
 import org.adaway.db.AppDatabase
 import org.adaway.db.entity.HostsSource
 import org.adaway.db.entity.SourceType.FILE
+import org.adaway.helper.PreferenceHelper
+import org.adaway.model.adblocking.AdBlockMethod.VPN
 import org.adaway.model.error.HostErrorException
 import org.adaway.model.source.FileSourceImportWorker
 import org.adaway.model.source.FilterListsSourceMetadata
+import org.adaway.model.source.PendingSourceApply.FileChange
+import org.adaway.model.source.SourceApplyState
 import org.adaway.model.source.SourceUpdateService
 import org.adaway.model.source.SqlUpdateDeduper
 import org.adaway.ui.hosts.FilterSetStore
@@ -55,11 +59,12 @@ open class SourceEditViewModel(application: Application) : AndroidViewModel(appl
     @get:JvmSynthetic @get:JvmName("isMutationBlockedCompat") @get:UiThread
     val isMutationBlocked: Boolean get() = isMutationBlocked()
 
-    private class MutationResult(
-        @StringRes val error: Int = 0,
+    private data class MutationResult(
+        @param:StringRes val error: Int = 0,
         val previousUrl: String? = null,
         val runtimeChanged: Boolean = false,
         val refresh: HostsSource? = null,
+        val fileChange: FileChange? = null,
     )
 
     @UiThread
@@ -67,7 +72,20 @@ open class SourceEditViewModel(application: Application) : AndroidViewModel(appl
         mutate { app ->
             SourceDocumentAccess(app.contentResolver, values).use { access ->
                 val result = mDatabase.runInTransaction(Callable {
-                    saveInTransaction(editedId, values, filePicked, access)
+                    // Bind this one document to the committed selection on either side of the edit.
+                    val before = if (values.type == FILE && PreferenceHelper.getAdBlockMethod(app) == VPN) {
+                        SourceApplyState.fingerprint(mHostsSourceDao.getAll())
+                    } else null
+                    val change = saveInTransaction(editedId, values, filePicked, access)
+                    if (change.runtimeChanged && change.refresh == null) {
+                        // Editing a disabled source drops its rules without queuing a replacement.
+                        // Restoring the same URL and format cannot bring those rules back.
+                        app.getPendingSourceApply().requireSeparateApply()
+                    }
+                    if (before == null || change.refresh == null) return@Callable change
+                    val after = SourceApplyState.fingerprint(mHostsSourceDao.getAll())
+                    val revision = app.getPendingSourceApply().beginFileChange()
+                    change.copy(fileChange = FileChange(before, after, revision))
                 })
                 if (result.error == 0) access.committed()
                 result
@@ -160,7 +178,7 @@ open class SourceEditViewModel(application: Application) : AndroidViewModel(appl
             val app = getApplication<AdAwayApplication>()
             val sourceModel = app.getSourceModel()
             var committed = write == null
-            var refresh: HostsSource? = null
+            var saved: MutationResult? = null
             val error = try {
                 app.sourceOperations.acquire().use {
                     sourceModel.runSourceMutation {
@@ -169,7 +187,7 @@ open class SourceEditViewModel(application: Application) : AndroidViewModel(appl
                         if (change.error != 0) return@runSourceMutation change.error
                         if (write != null) {
                             committed = true
-                            refresh = change.refresh
+                            saved = change
                             change.previousUrl?.let { previous ->
                                 SourceScheduleStore.clear(app, previous)
                                 FilterSetUpdateService.syncPreferences(app)
@@ -188,8 +206,8 @@ open class SourceEditViewModel(application: Application) : AndroidViewModel(appl
             } catch (_: SQLiteException) {
                 if (committed) R.string.source_edit_sync_failed else R.string.source_edit_save_failed
             }
-            refresh?.let { source ->
-                if (source.type == FILE) FileSourceImportWorker.enqueue(app, source)
+            saved?.refresh?.let { source ->
+                if (source.type == FILE) FileSourceImportWorker.enqueue(app, source, saved?.fileChange)
                 else SourceUpdateService.enqueueUpdateNow(app)
             }
             postMutationResult(error)
