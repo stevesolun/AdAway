@@ -32,6 +32,15 @@ class SourceStatusLocaleInstrumentedTest {
     }
 
     @Test
+    fun sourceAgeUsesTheTranslatedTemplateWhenTheDurationIncludesAgo() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val config = Configuration(app.resources.configuration).apply { setLocale(Locale.JAPAN) }
+        val context = app.createConfigurationContext(config)
+        val recent = context.getString(R.string.hosts_source_few_minutes)
+        assertEquals("最後の更新 数分前", context.getString(R.string.filter_last_updated, recent))
+    }
+
+    @Test
     fun hebrewRowLocalizesBothStatusLinesAndRebindsWithoutChangingSelection() {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val configuration = Configuration(app.resources.configuration).apply {

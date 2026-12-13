@@ -52,7 +52,7 @@
 
 
 
-    <string name="filter_last_updated">Updated %s ago</string>
+    <string name="filter_last_updated">@string/hosts_source_last_update</string>
     <string name="filter_never_updated">Never updated</string>
     <string name="filter_update_available">Update available</string>
 

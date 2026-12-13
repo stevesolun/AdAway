@@ -25,13 +25,18 @@ Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
   only the checked flag.
 - [x] KT-UI-008: the English source status read "Updated few minutes".
   Use an elapsed-time phrase for the first hour and include "ago" for
-  all intervals. The other source adapter already supplies its own suffix.
+  all intervals. Reuse the existing localized last-update template to
+  avoid appending an English suffix to an already localized duration.
 - [x] 103 related Android tests passed. Live US-English verification then
   exposed a stale regional override. The added regression failed before
   removing it. All four focused tests passed afterward (includes reruns).
   Confirmed recent timestamps, the selected English category after a tab
   return and Hebrew All on first open at 160% on Android 17. Debug build:
   924 JVM tests passed, none skipped; lint found no errors.
+- [x] KT-UI-008 follow-up: reproduced "Updated 数分前 ago" on Android 17.
+  After the template change, all five focused tests passed, including
+  Japanese, Hebrew, US/UK English and both layout cases. Checked all
+  39 last-update templates for a single string placeholder.
 - [ ] Verify the corrected 13.5.18 (130518) signed bundle and screenshots.
   No stable promotion while S25-AV-001, physical smoke, human UX approval
   or the resulting readiness check remains open.
