@@ -1,5 +1,20 @@
 # Changelog
 
+## 13.5.17
+
+**Release candidate.** The public beta remains available until a signed
+release passes the installation-safety and physical-device checks.
+
+- Discover separates the DNS-safe and subscribed switches, including at
+  large text sizes. The two switches still filter independently.
+- Hebrew Home now reads Private DNS status and browser DNS warnings
+  right-to-left, with a clearer settings label.
+- Release review checks the installed APK against the file being reviewed.
+  A review of a debug build cannot satisfy the final release check.
+
+If a download or installation triggers a security warning, stop and keep
+protections enabled. Do not add an exception or retry the blocked action.
+
 ## 13.5.16b
 
 Android beta. Applying a rule with Local VPN on could delay DNS lookups

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Local-only gh/adb process fixtures; never forwards a command to a real service."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -18,11 +19,22 @@ if Path(sys.argv[0]).name == 'adb':
         if command[:2] == ['shell', 'getprop']:
             print('fixture' if command[-1] == 'ro.hardware' else
                   ('1' if config.get('emulator') else '0'))
-        elif command[:2] == ['shell', 'pidof']:
-            print('4242')
+        elif command == ['shell', 'pm path org.adaway | cut -d: -f2 | xargs sha256sum']:
+            apk = Path(os.environ['RELEASE_MOCK_CONFIG']).parent / 'AdAway_13.5.0.apk'
+            digest = config.get('installed_hash', hashlib.sha256(apk.read_bytes()).hexdigest())
+            print(digest + '  /data/app/org.adaway-abc/base.apk')
+        elif command == ['shell', 'am', 'force-stop', 'org.adaway']:
+            if config.get('stop_failure'):
+                sys.exit('force-stop failed')
+        elif command == ['shell', 'am', 'start', '-W', '-n', 'org.adaway/.ui.home.HomeActivity']:
+            print(config.get('start_result', 'Status: ok'))
+        elif command == ['shell', 'pidof', 'org.adaway']:
+            print(config.get('pid', '4242'))
+        elif command == ['shell', 'dumpsys window | grep mCurrentFocus']:
+            print('mCurrentFocus=Window{abc u0 ' + config.get('focus', 'org.adaway') + '/.ui.home.HomeActivity}')
         elif command[:2] == ['install', '-r']:
             print('Success')
-        elif command[:2] != ['shell', 'am'] and command[:2] != ['shell', 'monkey']:
+        else:
             sys.exit('unexpected mocked adb call')
     else:
         sys.exit('unexpected mocked adb target')

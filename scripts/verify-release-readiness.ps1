@@ -490,6 +490,16 @@ function Test-UxSignOffEvidence(
         $issues.Add("Review packet source commit must match the UX sign-off and artifact source commits.")
     }
 
+    $artifactApkSha256 = Get-ReportField $issues "Release artifact verification" `
+            $releaseArtifactText "APK SHA-256"
+    # Count malformed headers too; Get-ReportField trims values and skips empty fields.
+    $apkHeaders = @($uxSignOffText -split '\r?\n' -match '^\s*-\s*APK\s+SHA-256\b')
+    if ($apkHeaders.Count -ne 1 -or $apkHeaders[0] -cnotmatch '^- APK SHA-256: [0-9a-f]{64}$') {
+        $issues.Add("UX sign-off APK SHA-256 must appear exactly once as 64 lowercase hex characters.")
+    } elseif ($apkHeaders[0] -cne "- APK SHA-256: $artifactApkSha256") {
+        $issues.Add("UX sign-off APK SHA-256 does not match the release artifact APK SHA-256.")
+    }
+
     $reviewPacket = Get-ReportField $issues "UX sign-off" $uxSignOffText "Review packet"
     if ($reviewPacket -eq "not-provided" -or
             $reviewPacket -cne [System.IO.Path]::GetFileName($resolvedPacket)) {
@@ -524,7 +534,7 @@ function Test-UxSignOffEvidence(
         if ($verifiedHash -cne $actualPacketSha256) {
             $issues.Add("UX review packet SHA-256 changed during verification.")
         }
-        foreach ($field in @("Status", "Checked items", "Unchecked items", "Issues")) {
+        foreach ($field in @("APK SHA-256", "Status", "Checked items", "Unchecked items", "Issues")) {
             $reported = Get-ReportField $issues "UX sign-off" $uxSignOffText $field
             $actual = Get-ReportField $issues "Rechecked UX sign-off" $verified $field
             if ($reported -cne $actual) {

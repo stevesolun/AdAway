@@ -15,6 +15,31 @@
 
 Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
 
+### Local VPN usability and release evidence: 13.5.17 candidate, 2026-12-13
+
+- [x] KT-UI-006: separate the Discover switches by 12 dp. The old adjacent
+  targets had no gap. Check both labels and tap areas at 320 and 412 dp,
+  English and Hebrew, with 160% text.
+- [x] KT-UI-007: start Hebrew Private DNS status, settings and browser DoH
+  warnings with Hebrew text to keep the reading direction consistent.
+  Both layout regressions failed before the fixes. Android 17: 17 focused
+  tests passed after the final changes. Debug screenshots are not release proof.
+- [x] KT-REL-007: bind the release UX packet and report to the installed APK.
+  A mismatched debug install and switching out of the app both stopped
+  capture without a packet. Session changes also stop capture, even if a
+  replacement emulator has the same port and APK. 40 capture and 130
+  sign-off scenarios passed.
+  Readiness rechecks the packet against the verified artifact, not only HEAD.
+- [x] KT-REL-008: on Android 17, the old launcher exited 251 before starting
+  the public 16b app. Explicit Home launch opened onboarding. Verify the
+  installed SHA-256, process and foreground window. Both focused host tests
+  passed after the fix. The physical-device requirement has not changed.
+- [ ] Review, merge and stage the signed 13.5.17 (130517) candidate. Check its
+  own bundle, license, and 40 images. Do not reuse beta or debug evidence.
+- [ ] S25-AV-001, REL-003/004/005: resolve the original ESET report and
+  collect physical smoke, human UX review and final readiness on those
+  exact bytes before publication. Do not retry a blocked download.
+
 ### VPN Apply and release gates: 13.5.16b, 2026-12-13
 
 - [x] KT-VPN-008: a cold DNS lookup stalled for 2.6 s on the database
@@ -87,10 +112,17 @@ Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
   three network cases enabled; targeted rerun passed all 11 (923 distinct
   passes across the runs). Lint: zero errors, 90 warnings. Signed local
   release identity, checksums, metadata and strict license boundary passed.
-- [ ] Require protected review, signed-tag publication and a separate check
-  of the hosted bytes before reporting beta results. A local candidate is
-  not a public release. S25-AV-001, physical smoke and stable approval
-  remain independent gates.
+- [x] [PR 39](https://github.com/stevesolun/AdAway/pull/39) merged at
+  `e8a7c767b`. [CI](https://github.com/stevesolun/AdAway/actions/runs/49047615875):
+  1,035 passed and 26 skipped on Android 17, 108 passed and two skipped on
+  Android 14. [Published 16b](https://github.com/stevesolun/AdAway/actions/runs/49049857105)
+  and [verified all six assets](https://github.com/stevesolun/AdAway/actions/runs/49050392016).
+  APK SHA-256 `98203b9cab206514b57d11e35418328cac06c4a43b9726558eba60bb69a1c6d0`.
+  [Hosted retest](https://github.com/stevesolun/AdAway/pull/39#issuecomment-7663686404):
+  240 sampled DNS queries during five-million-rule off/on, max 28 ms,
+  same VPN process. Personal Apply: 36/36, max 14 ms. Beta opt-in cleared
+  stale status. Chrome download warning cancelled. Separate ESET scans did
+  not reproduce the reported Galaxy event. No phone or stable sign-off.
 
 ### Replacing large rule sets: 13.5.15b, 2026-12-12
 

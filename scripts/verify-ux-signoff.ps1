@@ -66,7 +66,7 @@ function Get-SourceCommit {
     return "not-provided"
 }
 
-function Get-ReviewPacketStructureIssues([string[]] $Lines) {
+function Get-ReviewPacketStructureIssues([string[]] $Lines, [ref] $ApkSha256) {
     # Matches Write-UxMatrixReviewManifest. Generator-backed tests detect schema drift.
     $variants = @("baseline", "font-1.3", "font-1.6", "font-1.3-rtl", "font-1.6-rtl")
     $screens = @("home", "discover", "sources", "more", "domain_checker",
@@ -112,6 +112,18 @@ function Get-ReviewPacketStructureIssues([string[]] $Lines) {
         }
         if ($trimmed -match '^-\s+Source commit:') {
             $counts["source commit"]++
+            continue
+        }
+        if ($trimmed -match '^-\s*APK\s+SHA-256\b') {
+            if ($counts["title"] -ne 1 -or $counts["global checklist"] -ne 0 -or $section) {
+                "line ${lineNumber}: APK SHA-256 must be in the packet header before the checklist."
+            } elseif ($ApkSha256.Value -ne "not-provided") {
+                "line ${lineNumber}: Duplicate APK SHA-256 header."
+            } elseif ($line -cmatch '^- APK SHA-256: (?<hash>[0-9a-f]{64})$') {
+                $ApkSha256.Value = $Matches["hash"]
+            } else {
+                "line ${lineNumber}: Invalid APK SHA-256 header; expected 64 lowercase hex characters."
+            }
             continue
         }
         if ($trimmed -ceq "Manual sign-off checklist:") {
@@ -182,6 +194,7 @@ function Write-UxSignOffReport(
     $lines.Add("- Reviewer: $Reviewer")
     $lines.Add("- Review packet: $(Format-RelativeName $ReviewPacket)")
     $lines.Add("- Review packet SHA-256: $(Get-ReviewPacketSha256)")
+    $lines.Add("- APK SHA-256: $apkSha256")
     $lines.Add("- Checked items: $CheckedCount")
     $lines.Add("- Unchecked items: $($UncheckedItems.Count)")
     $lines.Add("- Issues: $($Issues.Count)")
@@ -209,6 +222,7 @@ function Write-UxSignOffReport(
 $issues = New-Object System.Collections.Generic.List[string]
 $uncheckedItems = New-Object System.Collections.Generic.List[string]
 $checkedCount = 0
+$apkSha256 = "not-provided"
 
 if ([string]::IsNullOrWhiteSpace($Reviewer)) {
     $issues.Add("Reviewer is required.")
@@ -219,7 +233,7 @@ if (-not (Test-Path -LiteralPath $resolvedPacket -PathType Leaf)) {
     $issues.Add("Review packet does not exist: $ReviewPacket")
 } else {
     $packetLines = @(Get-Content -LiteralPath $resolvedPacket)
-    foreach ($issue in Get-ReviewPacketStructureIssues $packetLines) {
+    foreach ($issue in Get-ReviewPacketStructureIssues $packetLines ([ref] $apkSha256)) {
         $issues.Add($issue)
     }
     $checkboxCount = 0

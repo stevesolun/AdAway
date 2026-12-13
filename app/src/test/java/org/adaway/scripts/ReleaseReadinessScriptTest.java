@@ -33,6 +33,7 @@ public class ReleaseReadinessScriptTest {
     private static final String RELEASE_CERT_SHA256 =
             "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
     private static final String UX_PACKET_NAME = "ux-matrix-review.md";
+    private static final String UX_APK_HEADER = "- APK SHA-256: " + RELEASE_APK_SHA256;
     private static final String UX_PACKET_TEXT = completeUxPacket();
     private static final String UX_PACKET_SHA256 =
             sha256Hex(UX_PACKET_TEXT.getBytes(StandardCharsets.UTF_8));
@@ -402,6 +403,11 @@ public class ReleaseReadinessScriptTest {
             assertUxRejected(powershell, readinessCommand(release, smoke, ux, null, license,
                     readiness), readiness, "-UxReviewPacket");
             String[][] mutations = {
+                    {UX_APK_HEADER, "", "UX sign-off APK SHA-256"},
+                    {UX_APK_HEADER, UX_APK_HEADER + "\n" + UX_APK_HEADER, "UX sign-off APK SHA-256"},
+                    {UX_APK_HEADER, UX_APK_HEADER + "\n- APK SHA-256:", "UX sign-off APK SHA-256"},
+                    {RELEASE_APK_SHA256, RELEASE_APK_SHA256.toUpperCase(), "UX sign-off APK SHA-256"},
+                    {RELEASE_APK_SHA256, "not-a-digest", "UX sign-off APK SHA-256"},
                     {"- Review packet SHA-256: " + UX_PACKET_SHA256, "", "Review packet SHA-256"},
                     {UX_PACKET_SHA256, RELEASE_APK_SHA256, "does not match"},
                     {UX_PACKET_NAME, "other.md", "filename"},
@@ -420,6 +426,9 @@ public class ReleaseReadinessScriptTest {
 
             // Keep the digest in sync so only verification of the packet can catch these.
             for (String changed : new String[]{
+                    UX_PACKET_TEXT.replace(UX_APK_HEADER, UX_APK_HEADER + "\n" + UX_APK_HEADER),
+                    UX_PACKET_TEXT.replace(RELEASE_APK_SHA256, RELEASE_APK_SHA256.toUpperCase()),
+                    UX_PACKET_TEXT.replace(UX_APK_HEADER, "") + UX_APK_HEADER + "\n",
                     UX_PACKET_TEXT.replace(SOURCE_COMMIT, OTHER_SOURCE_COMMIT),
                     UX_PACKET_TEXT.replace("[x] home - baseline/", "[ ] home - baseline/"),
                     UX_PACKET_TEXT.replace("update - baseline/update.png", "home - baseline/home.png")
@@ -428,6 +437,52 @@ public class ReleaseReadinessScriptTest {
                 String hash = sha256Hex(Files.readAllBytes(packet));
                 writeUtf8(ux, original.replace(UX_PACKET_SHA256, hash));
                 assertUxRejected(powershell, command, readiness, "verify-ux-signoff.ps1");
+            }
+        } finally {
+            deleteRecursively(fixture);
+        }
+    }
+
+    @Test
+    public void releaseReadinessBindsRecheckedUxPacketToReleaseApk() throws Exception {
+        String powershell = findPowerShell();
+        assumeTrue("PowerShell is required to exercise the release-readiness script.",
+                powershell != null);
+
+        Path fixture = Files.createTempDirectory("adaway-readiness-ux-apk");
+        try {
+            Path release = fixture.resolve("artifact.md");
+            Path smoke = fixture.resolve("smoke.md");
+            Path ux = fixture.resolve("ux.md");
+            Path packet = fixture.resolve(UX_PACKET_NAME);
+            Path license = fixture.resolve("license.md");
+            Path readiness = fixture.resolve("readiness.md");
+            writePassingReleaseArtifactReport(release);
+            writePassingPhysicalSmokeReport(smoke, RELEASE_APK_SHA256, RELEASE_CERT_SHA256);
+            writePassingLicenseReport(license);
+            String command = readinessCommand(release, smoke, ux, license, readiness);
+            String signOff = "$env:GITHUB_SHA = '" + SOURCE_COMMIT + "';" +
+                    "& " + quote(repoDir().resolve("scripts/verify-ux-signoff.ps1")) +
+                    " -ReviewPacket " + quote(packet) + " -Reviewer Fixture -ReportPath " + quote(ux);
+            for (String hash : new String[]{RELEASE_APK_SHA256, "not-provided", "f".repeat(64)}) {
+                String header = "- APK SHA-256: " + hash;
+                writeUtf8(packet, UX_PACKET_TEXT.replace(UX_APK_HEADER,
+                        hash.equals("not-provided") ? "" : header));
+                ProcessResult result = runPowerShell(powershell, signOff);
+                assertEquals(result.stderr, 0, result.exitCode);
+                String signed = readUtf8(ux);
+                assertTrue(signed, signed.lines().anyMatch(header::equals));
+                if (hash.equals(RELEASE_APK_SHA256)) {
+                    assertEquals("Matching reviewed APK must pass.", 0,
+                            runPowerShell(powershell, command).exitCode);
+                    continue;
+                }
+                assertUxRejected(powershell, command, readiness, "UX sign-off APK SHA-256");
+
+                // Keep the real packet digest, but claim the release APK in the supplied report.
+                writeUtf8(ux, signed.replace(header, UX_APK_HEADER));
+                assertUxRejected(powershell, command, readiness,
+                        "UX sign-off APK SHA-256 does not match the result from verify-ux-signoff.ps1");
             }
         } finally {
             deleteRecursively(fixture);
@@ -711,7 +766,8 @@ public class ReleaseReadinessScriptTest {
 
     private static String completeUxPacket() {
         StringBuilder packet = new StringBuilder("# UX Matrix Review Packet\n\n")
-                .append("- Source commit: ").append(SOURCE_COMMIT).append("\n\n")
+                .append("- Source commit: ").append(SOURCE_COMMIT).append("\n")
+                .append(UX_APK_HEADER).append("\n\n")
                 .append("Manual sign-off checklist:\n")
                 .append("- [x] Text is readable without clipping, ellipsizing, or overlap.\n")
                 .append("- [x] Touch targets remain reachable and visually stable.\n")
@@ -740,6 +796,7 @@ public class ReleaseReadinessScriptTest {
                         "- Reviewer: Fixture\n" +
                         "- Review packet: " + UX_PACKET_NAME + "\n" +
                         "- Review packet SHA-256: " + UX_PACKET_SHA256 + "\n" +
+                        UX_APK_HEADER + "\n" +
                         "- Checked items: 45\n" +
                         "- Unchecked items: 0\n" +
                         "- Issues: 0\n");

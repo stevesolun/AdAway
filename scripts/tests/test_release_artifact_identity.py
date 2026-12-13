@@ -479,19 +479,34 @@ class ReleaseArtifactIdentityTests(unittest.TestCase):
                        'Device serial SHA-256: ' + hashlib.sha256(b'fixture-physical').hexdigest()):
             self.assertIn('- ' + marker, text)
         self.assertNotIn('fixture-physical', text)
+        self.assertNotIn('fixture-physical', self.smoke_output)
         commands = [call[3:] for call in self.calls() if call[0] == 'adb' and call[1] == '-s']
         self.assertIn(['install', '-r', str(self.apk)], commands)
         self.assertIn(['shell', 'am', 'force-stop', 'org.adaway'], commands)
-        self.assertIn(['shell', 'monkey', '-p', 'org.adaway', '-c',
-                       'android.intent.category.LAUNCHER', '1'], commands)
+        self.assertIn(['shell', 'am', 'start', '-W', '-n', 'org.adaway/.ui.home.HomeActivity'], commands)
         self.assertIn(['shell', 'pidof', 'org.adaway'], commands)
+
+    def test_smoke_requires_installed_apk_and_foreground_launch(self):
+        for config, reason in (
+                ({'installed_hash': 'ab' * 32}, 'Installed APK'),
+                ({'stop_failure': True}, 'force-stop'),
+                ({'start_result': 'Status: timeout'}, 'Failed to launch'),
+                ({'pid': ''}, 'not running'),
+                ({'focus': 'org.adaway.other'}, 'foreground')):
+            with self.subTest(reason=reason):
+                self.configure(**config)
+                report = self.smoke(passed=False, verify_only=False)
+                self.assertFalse(report.exists())
+                self.assertIn(reason, self.smoke_output)
+                if 'installed_hash' in config:
+                    self.assertFalse([call for call in self.calls() if 'am' in call])
 
     def test_smoke_rejects_emulator_before_install(self):
         self.configure(emulator=True)
         report = self.smoke(passed=False, verify_only=False)
         self.assertIn('must run on a real physical device', self.smoke_output)
         self.assertFalse(report.exists())
-        self.assertFalse([call for call in self.calls() if 'install' in call or 'monkey' in call])
+        self.assertFalse([call for call in self.calls() if 'install' in call or 'am' in call])
 
     def test_smoke_verifies_bundle_before_any_device_access(self):
         report = self.smoke()
@@ -513,6 +528,7 @@ class ReleaseArtifactIdentityTests(unittest.TestCase):
         smoke = self.smoke(verify_only=False)  # All device operations are the local fake adb.
         packet = self.case / 'ux-matrix-review.md'
         lines = ['# UX Matrix Review Packet', '- Source commit: ' + COMMIT,
+                 '- APK SHA-256: ' + hashlib.sha256(self.apk.read_bytes()).hexdigest(),
                  'Manual sign-off checklist:',
                  '- [x] Text is readable without clipping, ellipsizing, or overlap.',
                  '- [x] Touch targets remain reachable and visually stable.',

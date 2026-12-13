@@ -12,12 +12,14 @@ foreach ($function in $ast.FindAll({
 }, $false)) {
     Invoke-Expression $function.Extent.Text
 }
-$variantAssignment = $ast.Find({
-    param($node)
-    $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
-            $node.Left.Extent.Text -eq '$UxMatrixVariantSpecs'
-}, $false)
-Invoke-Expression $variantAssignment.Extent.Text
+foreach ($name in @('$UxMatrixScreens', '$UxMatrixVariantSpecs')) {
+    $assignment = $ast.Find({
+        param($node)
+        $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+                $node.Left.Extent.Text -eq $name
+    }, $false)
+    Invoke-Expression $assignment.Extent.Text
+}
 
 function Assert-True {
     param([bool]$Condition, [string]$Message)
@@ -46,8 +48,25 @@ function Mock-Adb {
             return $script:DeviceState
         }
         "shell getprop ro.kernel.qemu" { return $script:Qemu }
+        "shell cat /proc/sys/kernel/random/boot_id" {
+            if ($script:MissingBootId) { return "" }
+            if ($script:RebootAfterFirst -and $script:Images -gt 0) { return "ffeeddcc-bbaa-4987-8888-112233445566" }
+            return "12345678-1234-4000-8888-123456789abc"
+        }
         "shell settings get system font_scale" { return $script:OriginalFont }
         "shell settings get system system_locales" { return $script:OriginalLocales }
+        "shell pm path org.adaway | cut -d: -f2 | xargs sha256sum" {
+            if ($script:SwapAfterFirst -and $script:Images -gt 0) { return "changed" }
+            return "$script:InstalledHash  /data/app/org.adaway-abc/base.apk"
+        }
+        "shell dumpsys window | grep mCurrentFocus" {
+            return "mCurrentFocus=Window{1234 u0 $script:FocusedPackage/.HomeActivity}"
+        }
+        "shell screencap -p | base64" {
+            $script:Images++
+            if ($script:Truncated) { return "iVBORw0KGgo=" }
+            return "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
+        }
     }
     if ($script:RestoreFontFails -and $command -eq "shell settings put system font_scale 1.15") {
         $global:LASTEXITCODE = 1
@@ -81,9 +100,11 @@ function Start-Process {
 function Wait-Process { param($Id, $Timeout, $ErrorAction) }
 function Stop-Process { param($Id, [switch]$Force, $ErrorAction) }
 function Write-UxMatrixReviewManifest {
-    param($Directory)
+    param($Directory, $ApkSha256)
     if ($script:PacketFails) { throw "simulated packet failure" }
+    $script:ReviewedHash = $ApkSha256
 }
+function Read-Host { return $script:Answer }
 
 $fixture = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 $adb = "Mock-Adb"
@@ -112,6 +133,14 @@ function Reset-Fixture {
     $script:RestoreFontFails = $false
     $script:BuildCount = 0
     $script:InstrumentationCount = 0
+    $script:ReviewedHash = $null
+    $script:FocusedPackage = "org.adaway"
+    $script:Images = 0
+    $script:Answer = "y"
+    $script:Truncated = $false
+    $script:SwapAfterFirst = $false
+    $script:RebootAfterFirst = $false
+    $script:MissingBootId = $false
 }
 
 function Assert-NoMutation {
@@ -232,13 +261,54 @@ try {
         $script:Passed++
     }
 
+    $ReleaseApk = Join-Path $fixture "release.apk"
+    Set-Content -LiteralPath $ReleaseApk -Value 'verified fixture'
+    $digest = (Get-FileHash -LiteralPath $ReleaseApk -Algorithm SHA256).Hash.ToLowerInvariant()
+    foreach ($case in @("wrong-apk", "swap", "reboot", "missing-boot", "focus", "abort", "truncated", "physical", "mixed", "review")) {
+        Reset-Fixture
+        $AllowDestructiveCapture = $false
+        $InstalledHash = $digest
+        $OutputDir = Join-Path $fixture $case
+        switch ($case) {
+            "wrong-apk" { $InstalledHash = "0" * 64 }
+            "swap" { $SwapAfterFirst = $true }
+            "reboot" { $RebootAfterFirst = $true }
+            "missing-boot" { $MissingBootId = $true }
+            "focus" { $FocusedPackage = "org.adaway.other" }
+            "abort" { $Answer = "" }
+            "truncated" { $Truncated = $true }
+            "physical" { $Qemu = "0" }
+            "mixed" { $AllowDestructiveCapture = $true }
+        }
+        if ($case -eq "review") {
+            Invoke-ReleaseUxMatrix
+            Assert-True ($ReviewedHash -ceq $digest -and $Images -eq 40) "Release review needs 40 bound images"
+            Assert-True (@(Get-ChildItem -LiteralPath $OutputDir -Filter *.png -Recurse).Count -eq 40) "Missing files"
+            Assert-Throws { Invoke-ReleaseUxMatrix } "fresh"
+        } else {
+            Assert-Throws { Invoke-ReleaseUxMatrix } "APK|foreground|cancelled|PNG|verified emulator|destructive|emulator session"
+            Assert-True (-not $ReviewedHash) "Incomplete release capture generated a packet: $case"
+            if ($case -eq "reboot") {
+                Assert-True ($Images -eq 1) "Capture continued after the emulator changed"
+                Assert-True (@(Get-ChildItem -LiteralPath $OutputDir -Filter *.png -Recurse).Count -eq 0) "Saved unverified screen"
+            } elseif ($case -notin @("truncated", "swap")) {
+                Assert-True ($Images -eq 0) "Unexpected screenshot: $case"
+            }
+        }
+        Assert-True ($BuildCount -eq 0 -and $InstrumentationCount -eq 0) "Rebuilt the reviewed binary"
+        foreach ($call in $Calls) {
+            Assert-True ($call -match '\|(get-state|shell\|(getprop\|ro.kernel.qemu|cat\|/proc/sys/kernel/random/boot_id|pm path |dumpsys window |screencap -p ))') "Unexpected device access: $call"
+        }
+        $script:Passed++
+    }
+
     # No raw adb entry points may bypass serial pinning, including Start-Process.
     $rawAdb = @($ast.FindAll({
         param($node)
         $node -is [System.Management.Automation.Language.CommandAst] -and
                 $node.CommandElements[0].Extent.Text -eq '$adb'
     }, $true))
-    Assert-True ($rawAdb.Count -eq 3) "Unexpected raw adb entry point"
+    Assert-True ($rawAdb.Count -eq 7) "Unexpected raw adb entry point"
     foreach ($command in $rawAdb) {
         Assert-True ($command.Extent.Text -match '^& \$adb -s \$(DeviceSerial|serial) ') `
                 "Raw adb command is not pinned: $command"

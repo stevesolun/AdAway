@@ -104,7 +104,9 @@ of the file against the release. A matching checksum identifies the file; it
 does not establish that the file is safe. A blocked link and a detection on an
 APK are different issues. Include the release URL, warning source and detection
 name, when available, in a [report](https://github.com/stevesolun/AdAway/issues).
-Do not share your DNS history, backup or device identifiers.
+For ESET Mobile Security, check the existing [Activity Log](https://help.eset.com/ems/12/en-US/activity_log.html)
+under Risk or Warning. Note whether it names Antivirus or Anti-Phishing.
+Do not post the full log, DNS history, backup or device identifiers.
 
 ### Requirements
 
@@ -284,7 +286,7 @@ ADAWAY_LIVE_GIT_TESTS=true ./gradlew :app:testDebugUnitTest --rerun --tests org.
 
 ### UX Matrix Review Packet
 
-For pre-release UI review, select a disposable emulator and explicitly authorize
+For a **debug check**, select a disposable emulator and explicitly authorize
 capture. The runner reinstalls test packages and erases AdAway app data on that
 emulator; physical devices are refused. Replace the example serial with your
 emulator's serial. Existing font and locale settings are restored afterward.
@@ -302,6 +304,26 @@ It pulls screenshots for the key app shells and writes
 review of clipping, overlap, touch targets, RTL anchoring, action clearance, and the
 AdAway bird brand signal. The packet includes `Source commit`, binding the
 screenshots and checklist to the source revision that generated them.
+
+For **release review**, use the checkout for the signed tag and a fresh
+disposable emulator with the verified, unchanged APK already installed.
+Do not use the debug command above. Use a new output directory:
+
+```powershell
+pwsh -NoProfile -File ./scripts/run-ux-matrix.ps1 `
+  -DeviceSerial emulator-5554 -ReleaseApk $verifiedApk `
+  -OutputDir ./app/build/reports/release-ux
+```
+
+Set `$verifiedApk` to the file from the verified release bundle. This mode
+does not install anything, clear data, or change settings. It checks the
+emulator session, installed APK hash and foreground app before and after
+each capture. Do not restart the emulator during the review. On a
+test profile without private data, navigate to the requested screen, set
+and check the language and text size, then type `y`. Capture all five
+onboarding variants before continuing with Local VPN. Stop on any security
+warning. Review the full images locally; only the packet goes to CI.
+Use the release directory in both paths below for this review.
 
 After the reviewer marks every checklist item in `ux-matrix-review.md` as
 complete, verify the sign-off packet and write a durable report:
@@ -389,11 +411,11 @@ Use the tagged release artifact license-boundary report for
 artifact names from the release artifact verification report, not the regular CI source-only
 license-boundary report.
 The UX sign-off report must come from `verify-ux-signoff.ps1` and include a
-reviewer, review packet, `Source commit`, `Review packet source commit`,
+reviewer, review packet, `Source commit`, `Review packet source commit`, `APK SHA-256`,
 `Review packet SHA-256`, checked item count, `Unchecked items: 0`, and
 `Issues: 0`; do not use hand-written pass markers.
 Final readiness requires `-UxReviewPacket`. It rechecks all 45 items, verifies
-the packet's source revision against the artifact, and requires the same
+the packet's source revision and APK digest against the artifact, and requires the same
 review packet name, the same review packet hash and the same results as the
 sign-off report.
 The generated `release-readiness-report.md` repeats the release tag, APK, APK
