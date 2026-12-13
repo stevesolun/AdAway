@@ -19,6 +19,19 @@ import java.util.Locale
 @RunWith(AndroidJUnit4::class)
 class SourceStatusLocaleInstrumentedTest {
     @Test
+    fun englishUpdateAgesIncludeTheElapsedTimePhrase() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        for (locale in listOf(Locale.US, Locale.UK)) {
+            val config = Configuration(app.resources.configuration).apply { setLocale(locale) }
+            val context = app.createConfigurationContext(config)
+            val recent = context.getString(R.string.hosts_source_few_minutes)
+            val hours = context.resources.getQuantityString(R.plurals.hosts_source_hours, 2, 2)
+            assertEquals("Updated less than an hour ago", context.getString(R.string.filter_last_updated, recent))
+            assertEquals("Updated 2 hours ago", context.getString(R.string.filter_last_updated, hours))
+        }
+    }
+
+    @Test
     fun hebrewRowLocalizesBothStatusLinesAndRebindsWithoutChangingSelection() {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val configuration = Configuration(app.resources.configuration).apply {

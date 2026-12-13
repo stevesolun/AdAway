@@ -15,6 +15,7 @@ import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import androidx.core.widget.doOnTextChanged
 import androidx.fragment.app.Fragment
@@ -473,7 +474,8 @@ open class DiscoverFilterListsFragment : Fragment() {
     }
 
     private fun populateTagChips(tags: List<Tag>) {
-        val group = binding?.tagChipGroup ?: return
+        val views = binding ?: return
+        val group = views.tagChipGroup
         group.removeAllViews()
         // A removed tag must not leave a filter active with no matching chip.
         if (tags.none { it.id == filters.tagId }) filters.tagId = 0
@@ -492,6 +494,16 @@ open class DiscoverFilterListsFragment : Fragment() {
                 }
             }
             group.addView(chip)
+            if (chip.isChecked) {
+                // The directory arrives after the empty row's first layout, including in RTL.
+                views.tagScrollView.doOnNextLayout { row ->
+                    if (chip.parent !== group || !chip.isChecked) return@doOnNextLayout
+                    val left = group.left + chip.left
+                    if (left < row.scrollX || left + chip.width > row.scrollX + row.width) {
+                        row.scrollTo(left - (row.width - chip.width) / 2, 0)
+                    }
+                }
+            }
         }
         addChip(0, getString(R.string.filterlists_tag_all))
         for (tag in tags) addChip(tag.id, tag.name)

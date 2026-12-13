@@ -15,6 +15,27 @@
 
 Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
 
+### Discover category visibility: 13.5.18 candidate, 2026-12-13
+
+- [x] KT-DISC-003: the signed 13.5.17 retained the selected category but
+  hid it beyond the horizontal viewport. Reproduced on a fresh Hebrew
+  launch and after English Discover -> Sources -> Discover with a late
+  category at 160% text. Both Android 17 regressions failed before
+  the layout fix and passed after. Check the full chip bounds, not
+  only the checked flag.
+- [x] KT-UI-008: the English source status read "Updated few minutes".
+  Use an elapsed-time phrase for the first hour and include "ago" for
+  all intervals. The other source adapter already supplies its own suffix.
+- [x] 103 related Android tests passed. Live US-English verification then
+  exposed a stale regional override. The added regression failed before
+  removing it. All four focused tests passed afterward (includes reruns).
+  Confirmed recent timestamps, the selected English category after a tab
+  return and Hebrew All on first open at 160% on Android 17. Debug build:
+  924 JVM tests passed, none skipped; lint found no errors.
+- [ ] Verify the corrected 13.5.18 (130518) signed bundle and screenshots.
+  No stable promotion while S25-AV-001, physical smoke, human UX approval
+  or the resulting readiness check remains open.
+
 ### Local VPN usability and release evidence: 13.5.17 candidate, 2026-12-13
 
 - [x] KT-HOME-005: on signed preflight `669193fcef85`, the same file
@@ -57,8 +78,14 @@ Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
   the public 16b app. Explicit Home launch opened onboarding. Verify the
   installed SHA-256, process and foreground window. Both focused host tests
   passed after the fix. The physical-device requirement has not changed.
-- [ ] Review, merge and stage the signed 13.5.17 (130517) candidate. Check its
-  own bundle, license, and 40 images. Do not reuse beta or debug evidence.
+- [x] [PR #40](https://github.com/stevesolun/AdAway/pull/40#issuecomment-7665169914)
+  merged at `b15d45a1a`. Android 17: 1,044 passed, 26 skipped. Android 14:
+  109 passed, 2 skipped. PR and merge runs reconciled, no failures.
+  Signed staging 49059908413 and independent verification 49060504536:
+  six artifacts attested, license check passed. Installed SHA-256
+  `53f7e3e59f733765899c04a6cb683621ab95700dbeeb2c42ac37b9741211c7c6`.
+  40 images reviewed by AI, no human approval. The physical check refused
+  the emulator. Do not promote this candidate; see KT-DISC-003 above.
 - [ ] S25-AV-001, REL-003/004/005: resolve the original ESET report and
   collect physical smoke, human UX review and final readiness on those
   exact bytes before publication. Do not retry a blocked download.
