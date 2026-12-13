@@ -17,6 +17,12 @@ Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
 
 ### Local VPN usability and release evidence: 13.5.17 candidate, 2026-12-13
 
+- [x] KT-DISC-002: on signed preflight `2ddf98160b71`, subscribing installed
+  two selected lists. Removing one left the other and all three defaults.
+  Returning from Sources kept the checks but cleared the search and filters.
+  The Android 17 regression reproduced the empty search, then passed with
+  the query, language, tag and both switches retained for that activity.
+  A fresh activity starts unfiltered. Preflight is not the staged binary.
 - [x] KT-UI-006: separate the Discover switches by 12 dp. The old adjacent
   targets had no gap. Check both labels and tap areas at 320 and 412 dp,
   English and Hebrew, with 160% text.

@@ -513,7 +513,8 @@ subscriptions. Bulk subscribe processes DNS-safe formats by default. Use
 an individual switch to opt into domain extraction from a mixed-format list.
 Selecting a row is not itself a subscription. A browser-only list may have
 no DNS-compatible rules; choosing it cannot make those rules work at the domain level.
-Checked rows survive switching tabs and returning, including during a bulk update.
+Checked rows, search text, tag, language and switches survive switching tabs
+and returning, including during a bulk update.
 Changing the search or filters can remove checks for hidden rows.
 After removal, **Show subscribed** reflects the saved sources before the rule
 rebuild finishes. **Last subscription** describes the previous addition,

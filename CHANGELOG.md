@@ -7,6 +7,8 @@ release passes the installation-safety and physical-device checks.
 
 - Discover separates the DNS-safe and subscribed switches, including at
   large text sizes. The two switches still filter independently.
+- Returning to Discover keeps your search and filters with the checked
+  rows, so you can see which lists are selected.
 - Hebrew Home now reads Private DNS status and browser DNS warnings
   right-to-left, with a clearer settings label.
 - Release review checks the installed APK against the file being reviewed.
