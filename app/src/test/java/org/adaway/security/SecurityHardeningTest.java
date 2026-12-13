@@ -1888,7 +1888,10 @@ public class SecurityHardeningTest {
         try {
             writeBoundaryFixtureBase(fixture);
             Path apk = fixture.resolve("release.apk");
-            writeZip(apk, "assets/localhost-2410.key", "test key");
+            writeZip(apk, "test fixture", "assets/localhost-2410.key",
+                    "com/sun/jna/aix-ppc/libjnidispatch.a",
+                    "com/sun/jna/darwin/libjnidispatch.jnilib",
+                    "com/sun/jna/win32-x86-64/jnidispatch.dll");
             Path sbom = fixture.resolve("adaway.cdx.json");
             writeUtf8(sbom, "{\n" +
                     "  \"bomFormat\": \"CycloneDX\",\n" +
@@ -1910,6 +1913,9 @@ public class SecurityHardeningTest {
                     result.stderr.contains("Forbidden release APK entries detected"));
             assertTrue("Failure must identify packaged localhost key material.",
                     result.stderr.contains("assets/localhost-2410.key"));
+            assertTrue(result.stderr.contains("com/sun/jna/aix-ppc/libjnidispatch.a"));
+            assertTrue(result.stderr.contains("com/sun/jna/darwin/libjnidispatch.jnilib"));
+            assertTrue(result.stderr.contains("com/sun/jna/win32-x86-64/jnidispatch.dll"));
             assertTrue("Failure must report missing JNA notice coverage.",
                     result.stderr.contains("SBOM dependency missing THIRD_PARTY_LICENSES.md notice: JNA"));
             assertTrue(result.stderr.contains("SBOM dependency missing THIRD_PARTY_LICENSES.md notice: Kotlin standard library"));
@@ -1930,7 +1936,7 @@ public class SecurityHardeningTest {
             writeBoundaryFixtureBase(fixture);
             writeFakeAapt(fixture, "org.adaway:drawable/ic_github_octocat");
             Path apk = fixture.resolve("release.apk");
-            writeZip(apk, "resources.arsc", "fake resource table marker");
+            writeZip(apk, "fake resource table marker", "resources.arsc");
             java.util.Map<String, String> environment = new java.util.HashMap<>();
             environment.put("ANDROID_HOME", null);
             environment.put("ANDROID_SDK_ROOT", null);
@@ -2037,11 +2043,13 @@ public class SecurityHardeningTest {
                         "| Tcpdump / Libpcap | BSD-3-Clause | Source-only | No | Inventory. |\n");
     }
 
-    private static void writeZip(Path zipPath, String entryName, String body) throws IOException {
+    private static void writeZip(Path zipPath, String body, String... entryNames) throws IOException {
         try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(zipPath))) {
-            zip.putNextEntry(new ZipEntry(entryName));
-            zip.write(body.getBytes(StandardCharsets.UTF_8));
-            zip.closeEntry();
+            for (String name : entryNames) {
+                zip.putNextEntry(new ZipEntry(name));
+                zip.write(body.getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
         }
     }
 

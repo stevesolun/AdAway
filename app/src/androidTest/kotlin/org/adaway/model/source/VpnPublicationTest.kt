@@ -120,6 +120,34 @@ class VpnPublicationTest {
     }
 
     @Test
+    fun coldPacketDoesNotWaitForCheckpointDuringLargeImport() {
+        assertTrue(model.retrieveHostsSources())
+        drain()
+        val vpn = VpnModel(context, database.hostEntryDao())
+        val started = CountDownLatch(1)
+        val lookup = FutureTask {
+            started.countDown()
+            vpn.getEntry("fresh-success.example")
+        }
+        val db = database.openHelper.writableDatabase
+        db.execSQL("CREATE TABLE wal_pressure (payload BLOB)")
+        val deduper = SqlUpdateDeduper(db, stageForRoot = false)
+        try {
+            database.runInTransaction(Runnable {
+                // Spill into the WAL after scratch DDL, before the first packet arrives.
+                db.execSQL("INSERT INTO wal_pressure VALUES (zeroblob(8388608))")
+                disk.execute(lookup)
+                assertTrue("VPN lookup did not start", started.await(15, SECONDS))
+                // A new Android reader can spend its full 2.5 s busy timeout checkpointing.
+                assertEquals(BLOCKED, lookup.get(2, SECONDS)?.type)
+            })
+        } finally {
+            deduper.drop()
+            db.execSQL("DROP TABLE wal_pressure")
+        }
+    }
+
+    @Test
     fun optInFiveMillionVpnRulesWithDefaultWildcards() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("adawayVpn5M") == "true")
         val uri = TestHostsContentProvider.REFRESH_URI

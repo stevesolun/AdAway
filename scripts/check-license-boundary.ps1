@@ -435,6 +435,7 @@ function Test-ApkBoundaryItems(
         $_ -match "^assets/localhost-2410\.(crt|key)$" -or
         $_ -match "^assets/test\.html$" -or
         $_ -match "^assets/icon\.svg$" -or
+        $_ -match "^com/sun/jna/[^/]+/(libjnidispatch\.(a|jnilib)|jnidispatch\.dll)$" -or
         $_ -match "^lib/.*/(libtcpdump|libpcap|libmongoose|libwebserver|libssl|libcrypto).*"
     }
     if ($forbiddenApkEntries) {

@@ -160,6 +160,8 @@ class UpdateModelNetworkFailureInstrumentedTest {
         try {
             if (::model.isInitialized) {
                 instrumentation.runOnMainSync {
+                    app.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
+                        .unregisterOnSharedPreferenceChangeListener(model)
                     model.getManifest().removeObserver(observer)
                     model.prepareManifestRefresh()
                 }
@@ -246,6 +248,33 @@ class UpdateModelNetworkFailureInstrumentedTest {
             assertEquals(5, server.requestCount)
             repeat(5) { assertStableRequest(nextUrl()) }
         }
+    }
+
+    @Test(timeout = 60_000)
+    fun betaOptInClearsStableFailureBeforeExplicitRetry() {
+        server.enqueue(response(404))
+        server.enqueue(releaseListing(beta = true))
+        server.enqueue(response(200, envelope(CURRENT_VERSION_CODE, "beta")))
+        assertNull(model.checkForUpdateManifest())
+        instrumentation.waitForIdleSync()
+        assertEquals(InstallState.STABLE_FEED_UNAVAILABLE, model.getCurrentInstallState())
+        assertStableRequest(nextUrl())
+
+        // Change channels with no Updates screen to own a temporary listener.
+        setBeta(true)
+        assertEquals(InstallState.IDLE, model.getCurrentInstallState())
+        withActivity { scenario ->
+            scenario.onActivity { activity ->
+                assertEquals("", activity.findViewById<TextView>(R.id.progressTextView).text.toString())
+                assertNoProgress(activity)
+                assertEquals(1, server.requestCount)
+            }
+            tapCheck(scenario, R.string.update_check_again_button, InstallState.IDLE)
+            scenario.onActivity { assertCurrentUi(it) }
+        }
+        assertEquals("/repos/stevesolun/AdAway/releases", nextUrl().encodedPath)
+        assertEquals("beta", nextUrl().queryParameter("channel"))
+        assertEquals(3, server.requestCount)
     }
 
     @Test(timeout = 60_000)

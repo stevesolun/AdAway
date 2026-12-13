@@ -30,8 +30,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import timber.log.Timber
 import java.time.ZonedDateTime
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
@@ -40,10 +43,14 @@ class SourceModelPublicationTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private var afterSelection: (() -> Unit)? = null
     private var afterCheckValidation: (() -> Unit)? = null
+    @Volatile private var onWriterSql: ((String) -> Unit)? = null
     private val cleanupSql = CopyOnWriteArrayList<String>()
+    private val selectionSql = CopyOnWriteArrayList<String>()
     private val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
         .setQueryCallback({ sql, _ ->
+            onWriterSql?.invoke(sql)
             if (sql.startsWith("DELETE FROM")) cleanupSql.add(sql.replace("`", ""))
+            if (sql.startsWith("UPDATE hosts_lists SET enabled")) selectionSql.add(sql)
             if (sql.startsWith("DROP TABLE IF EXISTS update_seen_hosts")) {
                 val action = afterSelection
                 afterSelection = null
@@ -169,6 +176,102 @@ class SourceModelPublicationTest {
     }
 
     @Test
+    fun pauseDuringInsertReleasesWriterAndResumesOnce() {
+        val committed = firstWriterTransaction(onInsert = model::requestPause)
+        withFullUpdate { receipt ->
+            assertFalse("Paused source committed", committed.get(5, TimeUnit.SECONDS))
+            assertFalse(receipt.isDone)
+            model.requestResume()
+            assertNotNull(receipt.get(10, TimeUnit.SECONDS))
+        }
+        assertEquals(8, database.hostEntryDao().getActiveGeneration())
+        assertEquals(2, database.hostsListItemDao().countSourceHostsForGeneration(sourceId, 8))
+        assertNull(source().lastDownloadError)
+    }
+
+    @Test
+    fun stopDuringInsertRollsBackBeforeCleanup() {
+        val committed = firstWriterTransaction(onInsert = {
+            model.requestStop()
+            model.requestResume()
+        })
+        withFullUpdate { receipt ->
+            assertFalse("Stopped source committed before cleanup", committed.get(5, TimeUnit.SECONDS))
+            assertNull(receipt.get(10, TimeUnit.SECONDS))
+        }
+        assertEquals(7, database.hostEntryDao().getActiveGeneration())
+        assertEquals("previous failure", source().lastDownloadError)
+        assertEquals("previous", source().entityTag)
+        assertEquals(0, database.hostsListItemDao().countSourceHostsForGeneration(sourceId, 8))
+        assertEquals(BLOCKED, database.hostEntryDao().resolveEntry("previous.example").type)
+    }
+
+    @Test
+    fun pauseAfterLastBatchBlocksPublication() {
+        val paused = CountDownLatch(1)
+        val publishing = CountDownLatch(1)
+        val observer = Observer<FilterOperationState> {
+            if (it.paused && it.parsedCount == 1) paused.countDown()
+            if (it.phase == Phase.FINALIZE || it.phase == Phase.COMPLETE) publishing.countDown()
+        }
+        val operations = model.getFilterOperationState()
+        instrumentation.runOnMainSync { operations.observeForever(observer) }
+        try {
+            val committed = firstWriterTransaction(onCommit = model::requestPause)
+            withFullUpdate { receipt ->
+                assertTrue(committed.get(5, TimeUnit.SECONDS))
+                assertTrue("Last source did not finish paused", paused.await(5, TimeUnit.SECONDS))
+                assertFalse("Published while paused", publishing.await(500, TimeUnit.MILLISECONDS))
+                model.requestStop()
+                assertNull(receipt.get(10, TimeUnit.SECONDS))
+            }
+            assertEquals(7, database.hostEntryDao().getActiveGeneration())
+            assertEquals(0, database.hostsListItemDao().countSourceHostsForGeneration(sourceId, 8))
+        } finally {
+            instrumentation.runOnMainSync { operations.removeObserver(observer) }
+        }
+    }
+
+    // Room invokes this callback inline. Track only the source writer, not subsequent cleanup.
+    private fun firstWriterTransaction(
+        onInsert: () -> Unit = {},
+        onCommit: () -> Unit = {}
+    ): CompletableFuture<Boolean> {
+        val committed = CompletableFuture<Boolean>()
+        var writer: Thread? = null
+        var successful = false
+        onWriterSql = { sql ->
+            if (writer == null && sql.startsWith("INSERT OR IGNORE INTO update_pending_hosts")) {
+                writer = Thread.currentThread()
+                onInsert()
+            } else if (writer === Thread.currentThread()) {
+                when (sql) {
+                    "TRANSACTION SUCCESSFUL" -> {
+                        successful = true
+                        onCommit()
+                    }
+                    "END TRANSACTION" -> {
+                        onWriterSql = null
+                        committed.complete(successful)
+                    }
+                }
+            }
+        }
+        return committed
+    }
+
+    private fun withFullUpdate(check: (Future<String?>) -> Unit) {
+        val worker = Executors.newSingleThreadExecutor()
+        try {
+            check(worker.submit<String?> { model.retrieveHostsSourcesWithReceipt() })
+        } finally {
+            model.requestStop()
+            worker.shutdownNow()
+            assertTrue(worker.awaitTermination(10, TimeUnit.SECONDS))
+        }
+    }
+
+    @Test
     fun fullAndTargetedUpdatesDoNotLeaveBusyMessagesOnHome() {
         assertNotNull(model.retrieveHostsSourcesWithReceipt())
         instrumentation.waitForIdleSync()
@@ -279,6 +382,40 @@ class SourceModelPublicationTest {
                SELECT $sourceId, 6, n || '.old.example', 'example.old.' || n, 0, 0, 1 FROM rows"""
         )
         assertEquals(4097, SqlUpdateDeduper.stageRootExportCandidates(db, sourceId, 6))
+    }
+
+    @Test
+    fun sourceToggleBoundsWritesAndRollsBackLateFailure() {
+        seedOldRules()
+        val sources = database.hostsSourceDao()
+        fun enabled(id: Int) = db.compileStatement(
+            "SELECT COUNT(*) FROM hosts_lists WHERE source_id = $id AND enabled = 1"
+        ).use { it.simpleQueryForLong() }
+
+        // One active rule, 4,097 older rules and a disabled personal rule interleaved by id.
+        db.execSQL(
+            "CREATE TRIGGER reject_tail BEFORE UPDATE OF enabled ON hosts_lists " +
+                "WHEN OLD.host = '4097.old.example' BEGIN SELECT RAISE(ABORT, 'reject tail'); END"
+        )
+        val failure = runCatching { sources.applySourceSelection(sourceId, false) }.exceptionOrNull()
+        assertTrue(failure is android.database.sqlite.SQLiteConstraintException)
+        assertTrue(source().isEnabled)
+        assertEquals(4098L, enabled(sourceId))
+        assertEquals("Expected a failure in the third bounded write", 3, selectionSql.size)
+        db.execSQL("DROP TRIGGER reject_tail")
+
+        selectionSql.clear()
+        sources.applySourceSelection(sourceId, false)
+        assertFalse(source().isEnabled)
+        assertEquals(0L, enabled(sourceId))
+        assertEquals(3, selectionSql.size)
+        sources.applySourceSelection(sourceId, false)
+        assertEquals("An unchanged selection must not rewrite rules", 3, selectionSql.size)
+        sources.applyGroupSelection(listOf(sourceId), true)
+        assertTrue(source().isEnabled)
+        assertEquals(4098L, enabled(sourceId))
+        assertEquals(0L, enabled(1))
+        assertEquals(6, selectionSql.size)
     }
 
     @Test

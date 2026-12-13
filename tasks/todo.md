@@ -17,6 +17,56 @@ Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
 
 ### VPN Apply and release gates: 13.5.16b, 2026-12-13
 
+- [x] KT-VPN-008: a cold DNS lookup stalled for 2.6 s on the database
+  checkpoint during a full five-million-rule refresh. Open a VPN reader
+  after scratch schema creation and before the large write. The concurrent
+  reader test failed before and passed after, including five repeats.
+  Local signed 16b SHA-256
+  `74300ff45859077255d9b8386f2b857a3973eb971eea263952a7ba78a27aaf0b`:
+  six initial lookups took 1-17 ms. During and after Resume all 600 DNS
+  probes matched their controls, maximum 59 ms. Emulator samples only.
+- [x] KT-HOME-004: Pause and Stop now roll back the interrupted source at
+  a batch boundary. A last-source pause also prevents publication. Three
+  regressions failed before and passed after. Same signed control: held at
+  526,000 rules for 19 s without holding the writer, then resumed to
+  5,000,000 without double counting. On the trimmed candidate below,
+  Stop at 4,182 ms ended the transaction at 4,300 ms. The same process
+  retained protection, 5.1M total and correct DNS answers.
+- [x] KT-REL-006: remove five JNA desktop binaries from the Android APK.
+  The boundary test caught the old payload and passed on signed local 16b
+  SHA-256 `0eb38596ec1f784b628e6d31c49fc600bde413f48adcf7ac59a1b9f0c7091581`.
+  Compared with the control, 867 ZIP members matched including classes.dex;
+  only the five removals and three signature files differed. SBOM retains
+  JNA 5.3.1. No evidence ties these files to S25-AV-001. These are local
+  results, not a public artifact check or Galaxy clearance.
+- [x] KT-IMP-008: disable and Apply a 5,000,000-rule file with three
+  defaults on Android 17 ARM64, 16 KiB pages. Signed `d30017bfc` aborted
+  during the unbounded enabled-row update (native heap PSS sampled at
+  3,369,587 KiB). Limit writes to 2,048 matching rows in one transaction.
+  Third-batch rollback regression failed before and passed after. Focused
+  Android tests: 66 passed, one opt-in stress case skipped.
+  Upgraded the crashed install in place to signed local 16b SHA-256
+  `d9a87d75f8fe71cdab44a194d440f9df39cc8d4e093c7d4e8b9bc9903bd57b7c`.
+  Off / Apply: 87.7k blocked rules at 90 s; on / Apply: 5.1M at 44 s.
+  Same process, VPN active. Across 150 sampled queries, example.org
+  changed as expected, four controls including Ynet and KSP resolved and
+  doubleclick.net stayed blocked. Maximum sampled delay 65 ms. Native
+  heap PSS during disable peaked at 25,722 KiB in five-second samples.
+  These are emulator samples, not continuous coverage or a phone result.
+- [x] [PR 38](https://github.com/stevesolun/AdAway/pull/38) merged at
+  `816b6a477`. [CI](https://github.com/stevesolun/AdAway/actions/runs/49038428544)
+  reconciled 1,055 distinct Android 17 tests (26 skips) and 110 Android 14
+  compatibility tests (2 skips), no failures. Optimized startup passed.
+  Merged JVM run with live providers: 923 passed, no skips. Android 17
+  upgrade with the VPN deliberately off preserved that choice.
+- [x] KT-UP-005: Public 15b twice displayed a previous stable 404 after
+  beta opt-in. Check again used the correct feed. R8 removed the listener
+  field; the symptom was intermittent, including clean runs before the fix.
+  The patched model owns the callback in the optimized APK. With Updates
+  closed and two logged GCs in one process, opt-in cleared the old label.
+  All 41 network and authorization cases passed on Android 17, including
+  a signed beta retry. 54 focused security tests passed. This is not a
+  diagnosis of S25-AV-001 or a physical-device result.
 - [x] [KT-QA-009](https://github.com/stevesolun/AdAway/issues/37):
   switching a personal rule off and on with three current sources on
   Android 17 stalled cold DNS replies on public 15b. The index regression

@@ -57,7 +57,7 @@ open class UpdateModel internal constructor(
     private val directApkUpdatesEnabled: Boolean,
     private val storeOverride: UpdateStore?,
     private val manifestPublicKeyBase64: String?,
-) {
+) : SharedPreferences.OnSharedPreferenceChangeListener {
     enum class InstallState {
         IDLE, DOWNLOADING, VERIFYING, PERMISSION_REQUIRED, INSTALLER_OPENED,
         DOWNLOAD_FAILED, VERIFICATION_FAILED, INSTALL_FAILED, METADATA_EXPIRED,
@@ -100,9 +100,7 @@ open class UpdateModel internal constructor(
     private var explicitCheck = false
     private var requestedChannel: String? = null
 
-    // SharedPreferences holds listeners weakly. Keep this one with the application-scoped
-    // model so a preference change also revokes offers when no update screen is attached.
-    private val channelListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+    final override fun onSharedPreferenceChanged(preferences: SharedPreferences?, key: String?) {
         if (key == null || key == context.getString(R.string.pref_update_include_beta_releases_key)) {
             onChannelChanged()
         }
@@ -110,8 +108,10 @@ open class UpdateModel internal constructor(
 
     init {
         if (directApkUpdatesEnabled) {
+            // SharedPreferences holds listeners weakly. R8 can remove an otherwise unread
+            // listener field, so register the application-scoped model itself.
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .registerOnSharedPreferenceChangeListener(channelListener)
+                .registerOnSharedPreferenceChangeListener(this)
         }
     }
 
