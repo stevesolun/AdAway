@@ -41,9 +41,11 @@ class SourceModelPublicationTest {
     private var afterSelection: (() -> Unit)? = null
     private var afterCheckValidation: (() -> Unit)? = null
     private val cleanupSql = CopyOnWriteArrayList<String>()
+    private val selectionSql = CopyOnWriteArrayList<String>()
     private val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
         .setQueryCallback({ sql, _ ->
             if (sql.startsWith("DELETE FROM")) cleanupSql.add(sql.replace("`", ""))
+            if (sql.startsWith("UPDATE hosts_lists SET enabled")) selectionSql.add(sql)
             if (sql.startsWith("DROP TABLE IF EXISTS update_seen_hosts")) {
                 val action = afterSelection
                 afterSelection = null
@@ -279,6 +281,40 @@ class SourceModelPublicationTest {
                SELECT $sourceId, 6, n || '.old.example', 'example.old.' || n, 0, 0, 1 FROM rows"""
         )
         assertEquals(4097, SqlUpdateDeduper.stageRootExportCandidates(db, sourceId, 6))
+    }
+
+    @Test
+    fun sourceToggleBoundsWritesAndRollsBackLateFailure() {
+        seedOldRules()
+        val sources = database.hostsSourceDao()
+        fun enabled(id: Int) = db.compileStatement(
+            "SELECT COUNT(*) FROM hosts_lists WHERE source_id = $id AND enabled = 1"
+        ).use { it.simpleQueryForLong() }
+
+        // One active rule, 4,097 older rules and a disabled personal rule interleaved by id.
+        db.execSQL(
+            "CREATE TRIGGER reject_tail BEFORE UPDATE OF enabled ON hosts_lists " +
+                "WHEN OLD.host = '4097.old.example' BEGIN SELECT RAISE(ABORT, 'reject tail'); END"
+        )
+        val failure = runCatching { sources.applySourceSelection(sourceId, false) }.exceptionOrNull()
+        assertTrue(failure is android.database.sqlite.SQLiteConstraintException)
+        assertTrue(source().isEnabled)
+        assertEquals(4098L, enabled(sourceId))
+        assertEquals("Expected a failure in the third bounded write", 3, selectionSql.size)
+        db.execSQL("DROP TRIGGER reject_tail")
+
+        selectionSql.clear()
+        sources.applySourceSelection(sourceId, false)
+        assertFalse(source().isEnabled)
+        assertEquals(0L, enabled(sourceId))
+        assertEquals(3, selectionSql.size)
+        sources.applySourceSelection(sourceId, false)
+        assertEquals("An unchanged selection must not rewrite rules", 3, selectionSql.size)
+        sources.applyGroupSelection(listOf(sourceId), true)
+        assertTrue(source().isEnabled)
+        assertEquals(4098L, enabled(sourceId))
+        assertEquals(0L, enabled(1))
+        assertEquals(6, selectionSql.size)
     }
 
     @Test

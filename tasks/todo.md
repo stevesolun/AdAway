@@ -17,6 +17,20 @@ Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
 
 ### VPN Apply and release gates: 13.5.16b, 2026-12-13
 
+- [x] KT-IMP-008: disable and Apply a 5,000,000-rule file with three
+  defaults on Android 17 ARM64, 16 KiB pages. Signed `d30017bfc` aborted
+  during the unbounded enabled-row update (native heap PSS sampled at
+  3,369,587 KiB). Limit writes to 2,048 matching rows in one transaction.
+  Third-batch rollback regression failed before and passed after. Focused
+  Android tests: 66 passed, one opt-in stress case skipped.
+  Upgraded the crashed install in place to signed local 16b SHA-256
+  `d9a87d75f8fe71cdab44a194d440f9df39cc8d4e093c7d4e8b9bc9903bd57b7c`.
+  Off / Apply: 87.7k blocked rules at 90 s; on / Apply: 5.1M at 44 s.
+  Same process, VPN active. Across 150 sampled queries, example.org
+  changed as expected, four controls including Ynet and KSP resolved and
+  doubleclick.net stayed blocked. Maximum sampled delay 65 ms. Native
+  heap PSS during disable peaked at 25,722 KiB in five-second samples.
+  These are emulator samples, not continuous coverage or a phone result.
 - [x] [PR 38](https://github.com/stevesolun/AdAway/pull/38) merged at
   `816b6a477`. [CI](https://github.com/stevesolun/AdAway/actions/runs/49038428544)
   reconciled 1,055 distinct Android 17 tests (26 skips) and 110 Android 14

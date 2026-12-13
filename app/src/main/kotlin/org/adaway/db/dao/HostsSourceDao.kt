@@ -75,8 +75,27 @@ interface HostsSourceDao {
     @Query("UPDATE hosts_sources SET enabled = :enabled WHERE id = :id AND enabled != :enabled")
     fun changeSelectionIfNeeded(id: Int, enabled: Boolean): Int
 
-    @Query("UPDATE hosts_lists SET enabled = :enabled WHERE source_id = :id AND enabled != :enabled")
-    fun changeSourceItemsIfNeeded(id: Int, enabled: Boolean): Int
+    // The source_id index orders matching rows by rowid. Advance past each batch instead
+    // of repeatedly scanning the already updated prefix of a multi-million-rule source.
+    @Query("SELECT MAX(id) FROM (SELECT id FROM hosts_lists " +
+            "WHERE source_id = :id AND id > :after AND enabled != :enabled " +
+            "ORDER BY id LIMIT $RULE_WRITE_BATCH)")
+    fun nextSelectionBatchEnd(id: Int, enabled: Boolean, after: Long): Long?
+
+    @Query("UPDATE hosts_lists SET enabled = :enabled WHERE source_id = :id " +
+            "AND id > :after AND id <= :through AND enabled != :enabled")
+    fun changeSourceItemsBatch(id: Int, enabled: Boolean, after: Long, through: Long): Int
+
+    @Transaction
+    fun changeSourceItemsIfNeeded(id: Int, enabled: Boolean): Int {
+        var after = Long.MIN_VALUE
+        var changed = 0
+        while (true) {
+            val through = nextSelectionBatchEnd(id, enabled, after) ?: return changed
+            changed += changeSourceItemsBatch(id, enabled, after, through)
+            after = through
+        }
+    }
 
     @Transaction
     fun setSourceEnabled(id: Int, enabled: Boolean) {

@@ -7,6 +7,10 @@ for several seconds, making pages appear to lose their connection. AdAway
 now keeps the existing database indexes in place during Apply and repairs
 missing indexes before using them. Blocking and allow rules are unchanged.
 
+Switching a filter with millions of rules on or off could exhaust memory
+and stop the VPN. AdAway now changes the rules in small batches and rolls
+back the entire switch if a batch fails.
+
 The updater now distinguishes a failed verification from an interrupted
 installation and explains when not to retry in English and Hebrew.
 Opting into beta updates clears a previous stable-feed error even if
