@@ -132,6 +132,10 @@ android {
         }
         resources {
             excludes += [
+                    // The JNA jar also bundles desktop binaries that Android cannot load.
+                    '/com/sun/jna/*/libjnidispatch.a',
+                    '/com/sun/jna/*/libjnidispatch.jnilib',
+                    '/com/sun/jna/*/jnidispatch.dll',
                     'META-INF/services/java.net.spi.InetAddressResolverProvider',
                     '/META-INF/services/java.net.spi.InetAddressResolverProvider'
             ]

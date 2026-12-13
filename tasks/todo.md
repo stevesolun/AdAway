@@ -17,6 +17,28 @@ Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
 
 ### VPN Apply and release gates: 13.5.16b, 2026-12-13
 
+- [x] KT-VPN-008: a cold DNS lookup stalled for 2.6 s on the database
+  checkpoint during a full five-million-rule refresh. Open a VPN reader
+  after scratch schema creation and before the large write. The concurrent
+  reader test failed before and passed after, including five repeats.
+  Local signed 16b SHA-256
+  `74300ff45859077255d9b8386f2b857a3973eb971eea263952a7ba78a27aaf0b`:
+  six initial lookups took 1-17 ms. During and after Resume all 600 DNS
+  probes matched their controls, maximum 59 ms. Emulator samples only.
+- [x] KT-HOME-004: Pause and Stop now roll back the interrupted source at
+  a batch boundary. A last-source pause also prevents publication. Three
+  regressions failed before and passed after. Same signed control: held at
+  526,000 rules for 19 s without holding the writer, then resumed to
+  5,000,000 without double counting. On the trimmed candidate below,
+  Stop at 4,182 ms ended the transaction at 4,300 ms. The same process
+  retained protection, 5.1M total and correct DNS answers.
+- [x] KT-REL-006: remove five JNA desktop binaries from the Android APK.
+  The boundary test caught the old payload and passed on signed local 16b
+  SHA-256 `0eb38596ec1f784b628e6d31c49fc600bde413f48adcf7ac59a1b9f0c7091581`.
+  Compared with the control, 867 ZIP members matched including classes.dex;
+  only the five removals and three signature files differed. SBOM retains
+  JNA 5.3.1. No evidence ties these files to S25-AV-001. These are local
+  results, not a public artifact check or Galaxy clearance.
 - [x] KT-IMP-008: disable and Apply a 5,000,000-rule file with three
   defaults on Android 17 ARM64, 16 KiB pages. Signed `d30017bfc` aborted
   during the unbounded enabled-row update (native heap PSS sampled at

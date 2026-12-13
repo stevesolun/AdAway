@@ -43,6 +43,11 @@ internal class SqlUpdateDeduper @JvmOverloads constructor(
                 PRIMARY KEY($KEY_COLUMNS)
             ) WITHOUT ROWID"""
         )
+        if (!stageForRoot) {
+            // Android closes idle readers after schema changes. Open one before the
+            // writer grows the WAL, or the first VPN lookup can block on a checkpoint.
+            db.query("SELECT 1 FROM $PENDING_TABLE LIMIT 1").use { it.moveToFirst() }
+        }
     }
 
     fun compilePendingInsertStatement(): SupportSQLiteStatement = db.compileStatement(

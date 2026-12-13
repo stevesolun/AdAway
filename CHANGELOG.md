@@ -11,10 +11,19 @@ Switching a filter with millions of rules on or off could exhaust memory
 and stop the VPN. AdAway now changes the rules in small batches and rolls
 back the entire switch if a batch fails.
 
+Large imports now prepare the VPN's database reader before writing rules
+so the first DNS lookup is less likely to stall. Pause and Stop take
+effect between batches during parsing. Resume rereads the interrupted
+filter without counting the same progress twice. The last working rules
+stay in use until the update succeeds.
+
 The updater now distinguishes a failed verification from an interrupted
 installation and explains when not to retry in English and Hebrew.
 Opting into beta updates clears a previous stable-feed error even if
 the update screen was closed. Use **Check again** to request the new feed.
+
+The APK no longer bundles unused desktop libraries for Windows, macOS
+and AIX. The Android permissions are unchanged.
 
 Physical phone testing is pending. If a security product blocks the download
 or installation, leave protection on and do not override the warning.

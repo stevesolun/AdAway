@@ -170,6 +170,7 @@ open class SourceModel internal constructor(
     open fun requestStop() {
         if (!canControlCurrentUpdate()) return
         progressBuilder.setStopped(true)
+        progressBuilder.setPaused(false)
         postMultiPhaseProgress(progressBuilder.build(), true)
     }
 
@@ -520,6 +521,8 @@ open class SourceModel internal constructor(
         }
     }
 
+    private class BatchAborted : RuntimeException()
+
     /**
      * One generation owns one SQL deduper. Files finish first, then downloads overlap a single
      * import writer. The coordinator and writer both record results; only the coordinator publishes.
@@ -538,34 +541,56 @@ open class SourceModel internal constructor(
         private val changedSourceCount = AtomicInteger()
         private var upToDateCount = 0
         private var generationUnsafe = false
-        private val onBatchInserted = LongConsumer { count ->
-            progressBuilder.addParsedHosts(count)
-            postMultiPhaseProgress(progressBuilder.build())
+
+        // The loader calls back inside its source transaction. Roll back before waiting so a
+        // paused update never holds SQLite's writer. Reopen only this input on resume.
+        private fun parseWithControls(parse: (LongConsumer) -> Int): Int? {
+            val previousSources = progressBuilder.getParsedHostCount()
+            while (awaitResume()) {
+                var accepted = previousSources
+                val onBatchInserted = LongConsumer { count ->
+                    synchronized(this@SourceModel) {
+                        if (progressBuilder.isStopped() || progressBuilder.isPaused()) throw BatchAborted()
+                        // The single writer may replay a prefix already counted before a pause.
+                        accepted += count
+                        val delta = accepted - progressBuilder.getParsedHostCount()
+                        if (delta > 0) {
+                            progressBuilder.addParsedHosts(delta)
+                            postMultiPhaseProgress(progressBuilder.build())
+                        }
+                    }
+                }
+                try {
+                    return parse(onBatchInserted)
+                } catch (e: Exception) {
+                    if (Thread.currentThread().isInterrupted) stopOnInterrupt()
+                    if (progressBuilder.isStopped()) return null
+                    // SourceLoader wraps the writer's exception. A fast resume may already
+                    // have cleared the pause flag, but this attempt still rolled back.
+                    if (generateSequence<Throwable>(e) { it.cause }.none { it is BatchAborted }) throw e
+                }
+            }
+            return null
         }
 
         fun importFiles(sources: List<HostsSource>) {
             for (source in sources) {
-                try {
-                    awaitResume(200)
-                } catch (e: InterruptedException) {
-                    stopOnInterrupt()
-                }
-                if (progressBuilder.isStopped()) {
-                    Timber.i("Update stopped by user")
-                    break
-                }
+                if (!awaitResume()) break
 
                 progressBuilder.setCurrentLabel(sourceLabel(source))
                 progressBuilder.incrementChecked()
                 progressBuilder.incrementTotalToDownload()
                 postMultiPhaseProgress(progressBuilder.build())
                 try {
-                    val skipped = readSourceFile(source, importGeneration, sqlDeduper, onBatchInserted)
+                    val skipped = parseWithControls { onBatchInserted ->
+                        readSourceFile(source, importGeneration, sqlDeduper, onBatchInserted)
+                    } ?: break
                     recordChange(source, null, getHostsSourceLastUpdate(source), skipped)
                 } catch (e: Exception) {
                     if (e !is IOException && e !is RuntimeException) throw e
+                    if (Thread.currentThread().isInterrupted) stopOnInterrupt()
+                    if (progressBuilder.isStopped()) break
                     Timber.w("Failed to retrieve source %d: %s", source.id, e.javaClass.simpleName)
-                    if (Thread.currentThread().isInterrupted) progressBuilder.setStopped(true)
                     recordFailure(source, e)
                 }
                 progressBuilder.incrementDownloaded()
@@ -631,8 +656,7 @@ open class SourceModel internal constructor(
 
         private fun download(source: HostsSource, downloads: MutableList<DownloadResult>): DownloadResult {
             try {
-                if (progressBuilder.isStopped()) return DownloadResult.failed(source)
-                awaitResume(100)
+                if (!awaitResume()) return DownloadResult.failed(source)
                 progressBuilder.setCurrentLabel(sourceLabel(source))
                 if (progressBuilder.isStopped()) return DownloadResult.failed(source)
                 val result = downloadToTempFile(source, null)
@@ -664,6 +688,7 @@ open class SourceModel internal constructor(
                         progressBuilder.incrementDownloaded()
                         try {
                             val result = download.get()
+                            if (progressBuilder.isStopped()) break
                             if (handleDownload(result)) {
                                 parseCompletion.submit { parseDownload(result) }
                                 parsesSubmitted++
@@ -729,28 +754,44 @@ open class SourceModel internal constructor(
 
         private fun parseDownload(result: DownloadResult) {
             try {
-                awaitResume(100)
-                if (progressBuilder.isStopped()) return
-                val skipped = result.openReader().use { reader ->
-                    parseSourceInputStream(result.source, reader, importGeneration, sqlDeduper, onBatchInserted)
-                }
+                val skipped = parseWithControls { onBatchInserted ->
+                    result.openReader().use { reader ->
+                        parseSourceInputStream(result.source, reader, importGeneration, sqlDeduper, onBatchInserted)
+                    }
+                } ?: return
                 recordChange(result.source, result.entityTag, result.onlineModificationDate, skipped)
             } catch (e: Exception) {
+                if (progressBuilder.isStopped()) return
                 Timber.w("Failed to parse source %d: %s", result.source.id, e.javaClass.simpleName)
                 recordFailure(result.source, e)
             } finally {
                 result.cleanup()
-                val parsed = progressBuilder.incrementParsed()
-                val snapshot = progressBuilder.build()
-                Timber.d("Parse complete: %d/%d (%.1f%%)", parsed, snapshot.totalToParse, snapshot.getParsePercentDouble())
-                postMultiPhaseProgress(snapshot)
+                if (!progressBuilder.isStopped()) {
+                    val parsed = progressBuilder.incrementParsed()
+                    val snapshot = progressBuilder.build()
+                    Timber.d("Parse complete: %d/%d (%.1f%%)", parsed, snapshot.totalToParse, snapshot.getParsePercentDouble())
+                    postMultiPhaseProgress(snapshot)
+                }
             }
         }
 
-        @Throws(InterruptedException::class)
-        private fun awaitResume(intervalMs: Long) {
-            while (progressBuilder.isPaused() && !progressBuilder.isStopped()) {
-                Thread.sleep(intervalMs)
+        private fun awaitResume(finalizing: Boolean = false): Boolean {
+            while (true) {
+                synchronized(this@SourceModel) {
+                    if (Thread.currentThread().isInterrupted) stopOnInterrupt()
+                    if (progressBuilder.isStopped()) return false
+                    if (!progressBuilder.isPaused()) {
+                        // A last-source pause must win or be rejected by the control gate.
+                        if (finalizing) progressBuilder.setFinalizing(true)
+                        return true
+                    }
+                }
+                try {
+                    Thread.sleep(100)
+                } catch (_: InterruptedException) {
+                    stopOnInterrupt()
+                    return false
+                }
             }
         }
 
@@ -762,11 +803,7 @@ open class SourceModel internal constructor(
         @Throws(HostErrorException::class)
         fun publish(writableDb: SupportSQLiteDatabase, disabledSourceIds: List<Int>, totalSources: Int): Boolean {
             val totalFailed = failedCount.get()
-            val finalProgress = progressBuilder.build()
-            // Serialize the last cancellation check with the controls, never with database work.
-            synchronized(this@SourceModel) {
-                if (!progressBuilder.isStopped()) progressBuilder.setFinalizing(true)
-            }
+            awaitResume(finalizing = true)
             if (progressBuilder.isStopped()) {
                 cleanupGeneration(writableDb, importGeneration)
                 progressBuilder.setFinalizing(false)
@@ -777,7 +814,8 @@ open class SourceModel internal constructor(
             }
 
             progressBuilder.setCurrentLabel(null)
-            postMultiPhaseProgress(progressBuilder.build(), true)
+            val finalProgress = progressBuilder.build()
+            postMultiPhaseProgress(finalProgress, true)
             if (!generationUnsafe && totalFailed == 0 && changedSourceCount.get() == 0 && upToDateCount == totalSources) {
                 // No body changed. Do not copy millions of rows or move the active generation.
                 val runtimeRebuildRequired = disabledSourceIds.isNotEmpty()
