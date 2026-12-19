@@ -72,7 +72,10 @@ public class HostsStartupCheckInstrumentedTest {
     private final AtomicInteger otherRequests = new AtomicInteger();
     private final List<String> requestedUrls = new CopyOnWriteArrayList<>();
     private final CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+    private final CountDownLatch manualEntered = new CountDownLatch(1), releaseManual = new CountDownLatch(1);
     private boolean holdFirst;
+    private boolean holdSecond;
+    private boolean failManual;
     private final List<HostsSource> inserted = new ArrayList<>();
     private AdAwayApplication app;
     private HostsSourceDao dao;
@@ -103,6 +106,15 @@ public class HostsStartupCheckInstrumentedTest {
                         throw new IOException(e);
                     }
                 } else if (holdFirst) {
+                    if (holdSecond && number == 2) {
+                        manualEntered.countDown();
+                        try {
+                            if (!releaseManual.await(25, TimeUnit.SECONDS)) throw new IOException("manual HEAD timeout");
+                        } catch (InterruptedException e) {
+                            throw new IOException(e);
+                        }
+                        if (failManual) throw new IOException("manual HEAD unavailable");
+                    }
                     modified = "Fri, 03 Jan 2020 00:00:00 GMT";
                 }
             } else {
@@ -121,6 +133,7 @@ public class HostsStartupCheckInstrumentedTest {
 
     @After public void tearDown() throws Exception {
         release.countDown();
+        releaseManual.countDown();
         try {
             awaitIdle();
             InstrumentationRegistry.getInstrumentation()
@@ -240,6 +253,40 @@ public class HostsStartupCheckInstrumentedTest {
                     dao.getByUrl(URL).orElseThrow().getOnlineModificationDate().toInstant());
             home.onActivity(a -> a.findViewById(R.id.nav_home).performClick());
             assertHomeCount(home, 9);
+            assertNoImport();
+        }
+    }
+
+    @Test public void startupFinishingDuringManualCheckYieldsToManualResult() throws Exception {
+        checkOverlappingResults(OLD.plusDays(2));
+    }
+
+    @Test public void failedManualHeadRetainsNewerStartupObservation() throws Exception {
+        failManual = true;
+        checkOverlappingResults(OLD.plusDays(1));
+    }
+
+    private void checkOverlappingResults(ZonedDateTime expected) throws Exception {
+        holdFirst = true;
+        holdSecond = true;
+        toggleHostsPreference();
+        try (ActivityScenario<HomeActivity> home = ActivityScenario.launch(launcher())) {
+            try {
+                assertTrue("startup HEAD reached fixture", entered.await(10, TimeUnit.SECONDS));
+                home.onActivity(a -> a.findViewById(R.id.nav_sources).performClick());
+                clickSourcesCheck(home);
+                assertTrue("manual HEAD reached fixture", manualEntered.await(10, TimeUnit.SECONDS));
+                release.countDown();
+                ((CompletableFuture<?>) processGate.get(null)).get(10, TimeUnit.SECONDS);
+            } finally {
+                release.countDown();
+                releaseManual.countDown();
+            }
+            awaitIdle();
+            assertEquals(2, heads.get());
+            assertEquals("manual result: " + manualCheckState(), expected.toInstant(),
+                    dao.getByUrl(URL).orElseThrow().getOnlineModificationDate().toInstant());
+            assertSourceMessage(home, R.string.status_update_available);
             assertNoImport();
         }
     }

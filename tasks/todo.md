@@ -15,6 +15,18 @@
 
 Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
 
+### PR #41 manual filter check, 2026-12-19
+
+- [x] KT-HOME-006: on Android 14, release a held startup request while
+  Check updates is awaiting its own response. The UI showed a busy error
+  and January 2 instead of January 3. Preserve the freshest observed
+  date only when the URL target is unchanged. Imports still require
+  the complete snapshot. Both completion orders and the failed manual
+  request fallback passed through the UI. Include this class in the
+  Android 14 compatibility subset; 19 connected CI tooling tests passed.
+- [ ] The older #28 failure occurred before releasing the startup request.
+  Its original cause is not established by this distinct reproduction.
+
 ### PR #41 targeted CI repairs, 2026-12-19
 
 - [x] KT-QA-011: the authorized command reached the receiver after the test

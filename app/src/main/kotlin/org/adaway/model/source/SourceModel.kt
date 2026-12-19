@@ -292,11 +292,13 @@ open class SourceModel internal constructor(
             val current = hostsSourceDao.getEnabled()
             check.requireCurrent()
             if (updateInProgress.get() || current.size != sources.size ||
-                sources.indices.any { !sameCheckInput(sources[it], current[it]) }
+                sources.indices.any { !sameCheckTarget(sources[it], current[it]) }
             ) throw HostErrorException(UPDATE_IN_PROGRESS)
 
             for (index in sources.indices) {
-                if (recordObservation(sources[index], observations[index])) available = true
+                val source = current[index]
+                val observed = reconcileCheckDate(sources[index], source, observations[index])
+                if (recordObservation(source, observed)) available = true
             }
         })
         Timber.d("Update check result: %s.", available)
@@ -308,11 +310,25 @@ open class SourceModel internal constructor(
         return available
     }
 
-    private fun sameCheckInput(before: HostsSource, after: HostsSource): Boolean =
+    private fun sameCheckTarget(before: HostsSource, after: HostsSource): Boolean =
         before.id == after.id && before.url == after.url && before.entityTag == after.entityTag &&
             before.localModificationDate == after.localModificationDate &&
-            before.onlineModificationDate == after.onlineModificationDate &&
             before.isRedirectEnabled == after.isRedirectEnabled && before.isAllowEnabled == after.isAllowEnabled
+
+    private fun sameCheckInput(before: HostsSource, after: HostsSource): Boolean =
+        sameCheckTarget(before, after) && before.onlineModificationDate == after.onlineModificationDate
+
+    private fun reconcileCheckDate(before: HostsSource, current: HostsSource, observed: ZonedDateTime?): ZonedDateTime? {
+        val earlier = before.onlineModificationDate
+        val online = current.onlineModificationDate
+        if (earlier == online) return observed
+        // Startup may have learned a newer remote date while the manual HEAD was in flight.
+        // Merge only that forward change. Imports still require an exact snapshot.
+        if (current.getType() != URL || online == null || (earlier != null && !online.isAfter(earlier))) {
+            throw HostErrorException(UPDATE_IN_PROGRESS)
+        }
+        return if (observed != null && observed.isAfter(online)) observed else online
+    }
 
     private fun recordObservation(source: HostsSource, observed: ZonedDateTime?): Boolean {
         var local = source.localModificationDate
