@@ -15,6 +15,29 @@
 
 Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
 
+### Signed 13.5.18 candidate, 2026-12-19
+
+- [x] [PR #41](https://github.com/stevesolun/AdAway/pull/41#issuecomment-7872874462) merged to
+  `master` at `f7fec9697a`. PR and post-merge CI each passed 1,050
+  Android 17 tests (26 skipped) and 126 Android 14 compatibility tests
+  (2 skipped), zero failures. Counts overlap between versions.
+- [x] [Signed tag build](https://github.com/stevesolun/AdAway/actions/runs/50523616864)
+  and [independent verification](https://github.com/stevesolun/AdAway/actions/runs/50524483002)
+  passed. Six attested files, APK and installed SHA-256
+  `8389d896baa527029ded7aaa80dfdeb99f56d81672cb86e7ebd21a4fbd7f2b0e`.
+  The candidate is staged, not a public stable release.
+- [x] Non-root Android 17: clean launch, both VPN upgrade states from
+  13.5.16b, URL import, tab return at 160% text and a 5,000,000-rule
+  file alongside four active lists. The new block took effect by
+  493.46 s and persisted at 497.13 s. 744 DNS queries in 124 rounds,
+  no control failures during import. One incomplete probe before
+  timing; a valid baseline was established before starting the import.
+- [x] Captured 40 English and Hebrew screens. ESET reported no detections
+  on the hosted file or installed app in the emulator, or on macOS.
+- [ ] S25-AV-001, REL-003/004/005: resolve the original warning and
+  obtain physical smoke, human approval of all 45 UX checks and final
+  readiness for these exact bytes. Stable release remains on hold.
+
 ### PR #41 manual filter check, 2026-12-19
 
 - [x] KT-HOME-006: on Android 14, release a held startup request while
@@ -60,9 +83,8 @@ Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
   After the template change, all five focused tests passed, including
   Japanese, Hebrew, US/UK English and both layout cases. Checked all
   39 last-update templates for a single string placeholder.
-- [ ] Verify the corrected 13.5.18 (130518) signed bundle and screenshots.
-  No stable promotion while S25-AV-001, physical smoke, human UX approval
-  or the resulting readiness check remains open.
+- [x] Verified the corrected 13.5.18 (130518) signed bundle and captured
+  the screenshots. See the separate human and device requirements above.
 
 ### Local VPN usability and release evidence: 13.5.17 candidate, 2026-12-13
 
