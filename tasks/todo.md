@@ -37,6 +37,14 @@ Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
   including installation safety, physical smoke, human approval of all
   45 UX checks and final readiness for these exact bytes.
 
+### Scanner resume tests, 2026-12-19
+
+- [x] KT-QA-013: two Android 14 jobs timed out waiting for the test
+  activity to pause. Pause and resume the scanner fragment directly.
+  Verify no scan on pause, one on resume and the correct row after
+  completion. All five scanner tests passed on Android 14 and 17.
+  The uninstall intent is intercepted; no package is removed.
+
 ### PR #41 manual filter check, 2026-12-19
 
 - [x] KT-HOME-006: on Android 14, release a held startup request while
