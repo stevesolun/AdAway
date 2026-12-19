@@ -60,15 +60,11 @@ public class AdwareRefreshInstrumentedTest {
         try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
             scenario.onActivity(activity -> {
                 installModel(activity);
-                openScanner(activity);
+                CapturingAdwareFragment scanner = openScanner(activity);
                 this.scans.drain();
                 assertSingleRow(activity);
-            });
-            scenario.moveToState(Lifecycle.State.STARTED);
-            scenario.onActivity(activity -> this.data.next = Collections.emptyList());
-            scenario.moveToState(Lifecycle.State.RESUMED);
-            scenario.onActivity(activity -> {
-                assertTrue("Resume must queue a scan.", !this.scans.tasks.isEmpty());
+
+                resumeScannerWith(scanner, Collections.emptyList());
                 assertSingleRow(activity);
                 this.scans.drain();
                 assertEquals(View.GONE, activity.findViewById(R.id.adware_list).getVisibility());
@@ -140,13 +136,10 @@ public class AdwareRefreshInstrumentedTest {
                 assertEquals(Intent.ACTION_DELETE, fragment.intent.getAction());
                 assertEquals("package:org.adaway.fixture.support", fragment.intent.getDataString());
                 assertSingleRow(activity);
-            });
-            // The intent is intercepted above: simulate return after Cancel with no package change.
-            scenario.moveToState(Lifecycle.State.STARTED);
-            scenario.moveToState(Lifecycle.State.RESUMED);
-            scenario.onActivity(activity -> {
+
+                // The uninstall was canceled, so the same package is still installed.
+                resumeScannerWith(fragment, installed());
                 assertSingleRow(activity);
-                assertTrue(!this.scans.tasks.isEmpty());
                 this.scans.drain();
                 assertSingleRow(activity);
             });
@@ -165,6 +158,21 @@ public class AdwareRefreshInstrumentedTest {
         List<String> requested = Arrays.asList(info.requestedPermissions);
         assertTrue(requested.contains(Manifest.permission.REQUEST_DELETE_PACKAGES));
         assertFalse(requested.contains(Manifest.permission.DELETE_PACKAGES));
+    }
+
+    private void resumeScannerWith(AdwareFragment scanner, List<AdwareInstall> next) {
+        // Drive the real onPause/onResume callbacks without racing a translucent helper Activity.
+        assertEquals(Lifecycle.State.RESUMED, scanner.getLifecycle().getCurrentState());
+        scanner.getParentFragmentManager().beginTransaction()
+                .setMaxLifecycle(scanner, Lifecycle.State.STARTED).commitNow();
+        assertEquals(Lifecycle.State.STARTED, scanner.getLifecycle().getCurrentState());
+        assertTrue("Pausing must not queue a scan.", this.scans.tasks.isEmpty());
+
+        this.data.next = next;
+        scanner.getParentFragmentManager().beginTransaction()
+                .setMaxLifecycle(scanner, Lifecycle.State.RESUMED).commitNow();
+        assertEquals(Lifecycle.State.RESUMED, scanner.getLifecycle().getCurrentState());
+        assertEquals("Resume must queue one scan.", 1, this.scans.tasks.size());
     }
 
     private void installModel(HomeActivity activity) {
