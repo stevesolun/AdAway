@@ -1,91 +1,111 @@
-# ![AdAway logo](app/src/main/res/mipmap-mdpi/icon.png) AdAway
+# ![AdAway logo](app/src/main/res/mipmap-mdpi/icon.png) AdAway for Android
 
-**AdAway** is an open-source domain blocker for Android. Without root, it uses a local VPN to filter DNS requests that reach it. It can block listed advertising and tracking domains, but not ads served from the same domain as a page or traffic that bypasses its DNS.
+Block ad and tracker domains across apps with a local VPN. **No root required.**
+Choose filter lists in Discover or [add your own by URL](#add-a-custom-filter-list).
 
-AdAway ships with a modernized Material 3 UI, deep FilterLists.com integration,
-categorized filter management, and one-tap onboarding.
+**[Public beta: 13.5.16b](https://github.com/stevesolun/AdAway/releases/tag/v13.5.16b)** ·
+[Installation](#installing) · [Get started](#getting-started)
 
-[![GitHub Downloads](https://img.shields.io/github/downloads/stevesolun/adaway/total?logo=github)](https://github.com/stevesolun/AdAway/releases)
-[![License: GPL v3](https://img.shields.io/badge/License-GPL%20v3-blue.svg)](/LICENSE.md)
-
----
-
-## Table of Contents
-
-1. [What's New](#whats-new)
-2. [Features](#features)
-3. [Screenshots](#screenshots)
-4. [Installing](#installing)
-5. [Architecture](#architecture)
-6. [Filter Categories](#filter-categories)
-7. [Building from Source](#building-from-source)
-8. [How-To Guides](#how-to-guides)
-9. [Permissions](#permissions)
-10. [Troubleshooting](#troubleshooting)
-11. [Contributing](#contributing)
-12. [License](#license)
-
----
-
-## What's New
-
-See the [changelog](CHANGELOG.md) for current beta changes, upgrade notes, and
-validation limits.
-
----
-
-## Features
-
-### Blocking Modes
-
-| Mode | How it works | Root needed? |
-|------|-------------|:------------:|
-| **Root** | Uses a system hosts file for local name resolution | ✅ Yes |
-| **VPN** | Runs a local DNS proxy via Android VPN API | ❌ No |
-
-Both modes filter domain names. Neither injects page content or inspects HTTPS.
-
-### Filter Management
-
-- **12 filter categories** — ADS, YOUTUBE, PRIVACY, MALWARE, CRYPTO, SOCIAL, DEVICE, SERVICE, ANNOYANCES, REGIONAL, USER, CUSTOM
-- **Quick-start presets** — Safe / Balanced / Aggressive chip taps on Discover
-- **FilterLists.com browser** — community lists, search by name, tag, or language
-- **Categorized source view** — sources grouped and color-coded by category
-- **Custom lists** — compatible DNS-oriented lists with explicit hosts, domains, allowlist, or redirect rules
-- **Individual and bulk subscriptions** from the FilterLists.com directory
-- **Filter Sets** — save named presets and review their changes before applying
-- **Scheduled updates** — daily or weekly automatic list refresh
-
-### Performance
-
-- Concurrent downloads with bounded parser workers and one database import writer
-- Conditional GET skips re-downloading unchanged lists (ETag / Last-Modified)
-- Batched database writes and staging for large lists
-- Domain Checker identifies matching rules and lists. This preview does not
-  test a live connection. With VPN protection on, new DNS queries reaching
-  AdAway use the updated rules. Apps may reuse previous DNS answers or open
-  connections until they expire.
-- OkHttp connection pool tuning — larger pool, more parallel connections
-
-### Safety
-
-- WaTg Safety Allowlist — wildcards for `*.whatsapp.com`, `*.whatsapp.net`, `*.fbcdn.net`, `*.facebook.com`, `*.telegram.org`, `*.telegram.me`, `*.t.me` reduce the chance of disrupting messaging services
-- SOCIAL / DEVICE categories flagged as "may break services" — shown with warnings in UI
-- Download errors persisted per-source — visible in the source card without re-downloading
-
----
+> **13.5.18 is a test candidate, not a stable release.** If you see a security
+> warning, stop and keep protections on.
+> [Report a warning](#download-apk-quickest)
 
 ## Screenshots
 
-Local VPN mode on Android 15, version 13.5.14b.
+Signed 13.5.18 candidate on Android 17. Select any image to enlarge it.
 
-| Home | Discover | Sources | More |
-|:---:|:---:|:---:|:---:|
-| <img src="docs/screenshots/home_final.png" width="210" alt="Active VPN protection, rule totals and DNS requests blocked"> | <img src="docs/screenshots/catalog_final.png" width="210" alt="Two DNS-compatible lists checked for a batch subscription"> | <img src="docs/screenshots/sources_final.png" width="210" alt="Three enabled sources with individual switches and host counts"> | <img src="docs/screenshots/more_final.png" width="210" alt="Domain Checker, DNS Log, personal rules, settings and backup"> |
+<p align="center">
+  <a href="docs/screenshots/home_final.png"><img src="docs/screenshots/home_final.png" width="160" alt="Home showing active protection, rule counts and DNS settings"></a>
+  <a href="docs/screenshots/catalog_final.png"><img src="docs/screenshots/catalog_final.png" width="160" alt="Discover with DNS-safe lists selected for a batch subscription"></a>
+  <a href="docs/screenshots/sources_final.png"><img src="docs/screenshots/sources_final.png" width="160" alt="Sources with three enabled lists and the time since each update"></a>
+  <a href="docs/screenshots/domain-checker.png"><img src="docs/screenshots/domain-checker.png" width="160" alt="Domain Checker showing which lists block doubleclick.net"></a>
+</p>
+
+<details>
+<summary>Setup, a custom filter URL, tools and Hebrew right-to-left layout</summary>
+
+<p align="center">
+  <a href="docs/screenshots/welcome_final.png"><img src="docs/screenshots/welcome_final.png" width="160" alt="Local VPN selected, with Android VPN consent and privacy information"></a>
+  <a href="docs/screenshots/custom-url.png"><img src="docs/screenshots/custom-url.png" width="160" alt="Add source with URL and File options and a public HTTPS list address"></a>
+  <a href="docs/screenshots/more_final.png"><img src="docs/screenshots/more_final.png" width="160" alt="More with DNS Log, custom rules, settings and backup"></a>
+  <a href="docs/screenshots/home-hebrew.png"><img src="docs/screenshots/home-hebrew.png" width="160" alt="Hebrew Home in right-to-left layout at 130% font size"></a>
+</p>
+
+</details>
+
+## Getting Started
+
+1. **Start protection.** Select **Local VPN**, tap **Start protection** and review
+   Android's VPN prompt. This can replace another VPN and does not hide your IP
+   address. Cancel if you need to keep your existing VPN. Wait for the default
+   lists to update and check for **Protection active** on Home.
+2. **Choose your filters.** In [Discover](#add-a-filter-list-from-filterlistscom),
+   turn on **DNS-safe only**, check the lists you want, then tap **Subscribe selected**
+   and confirm with **Subscribe**. DNS-safe refers to the list format, not the
+   publisher's trustworthiness. The lists pictured above are examples, not endorsements.
+3. **Have a URL?** In **Sources**, tap **+** then **Add custom source**.
+   Paste a direct, public HTTPS link to a hosts or domain list and tap the
+   checkmark. Choose **File** instead for a list on your device. Wait for the
+   import, check Sources for errors or a pending **Apply**, then check Home.
+   Adding a list does not restart a stopped VPN.
+4. **Check a domain.** On Home, tap **Check a domain** to see which rule matches
+   and which list supplied it. This previews your rules, not a live connection.
+
+AdAway can only filter DNS requests that reach it. It cannot hide page elements,
+separate ads from content on the same domain, or reliably block requests from
+apps using their own encrypted DNS. [Supported rules and limitations](docs/filter-rule-capabilities.md)
+
+## What's New
+
+The 13.5.18 candidate keeps the selected category in view when you return to
+Discover, shows clearer update times in Sources and preserves newer filter
+checks when a startup refresh overlaps a manual check.
+See the [changelog](CHANGELOG.md) for earlier releases and upgrade notes.
+
+<details>
+<summary>Documentation index</summary>
+
+- [Features](#features) and [filter categories](#filter-categories)
+- [Installation](#installing) and [how-to guides](#how-to-guides)
+- [Architecture](#architecture) and [building from source](#building-from-source)
+- [Permissions](#permissions) and [troubleshooting](#troubleshooting)
+- [Contributing](#contributing), [license](#license) and [credits](#upstream--credits)
+
+</details>
+
+## Features
+
+- **Local VPN or root:** Filter DNS requests on the device without root, or
+  use a system hosts file on a rooted device. Neither mode inspects HTTPS content.
+- **List management:** Search FilterLists.com by name, language or tag, manage
+  [subscriptions](#add-a-filter-list-from-filterlistscom), or choose a
+  [quick-start preset](#quick-start-presets). Save filter sets for later.
+- **Personal rules:** [Block, allow or redirect a domain](#block--allow-a-specific-domain)
+  and inspect matches in [Domain Checker](#check-if-a-domain-is-blocked).
+- **Updates:** [Schedule refreshes](#schedule-automatic-updates), see which
+  sources failed and [retry individual downloads](#source-update-feedback).
+- **Recovery:** [Back up your sources and rules](#backup--restore) before
+  switching builds. The JSON file excludes preferences, saved filter sets and schedules.
+
+### Performance
+
+Downloads run concurrently. AdAway checks whether a list has changed before
+downloading it again when the server supports this. It imports large lists in
+batches and keeps the previous working rules in use until the update succeeds.
+
+### Safety
+
+The built-in [messaging allowlist](app/src/main/kotlin/org/adaway/model/source/WaTgSafetyAllowlist.kt)
+helps keep WhatsApp and Telegram working. Social, device and service-specific
+lists can still break apps. If a site stops loading, check the matching rules
+before disabling all protection.
 
 ---
 
 ## Installing
+
+This open-source fork of [AdAway](https://github.com/AdAway/AdAway) has its own
+signing key and releases. It runs on Android 8.0 and later.
 
 ### Download APK (Quickest)
 
@@ -104,8 +124,8 @@ of the file against the release. A matching checksum identifies the file; it
 does not establish that the file is safe. A blocked link and a detection on an
 APK are different issues. Include the release URL, warning source and detection
 name, when available, in a [report](https://github.com/stevesolun/AdAway/issues).
-For ESET Mobile Security, check the existing [Activity Log](https://help.eset.com/ems/12/en-US/activity_log.html)
-under Risk or Warning. Note whether it names Antivirus or Anti-Phishing.
+Check the security app's activity history to see whether it flagged the
+website or the downloaded file.
 Do not post the full log, DNS history, backup or device identifiers.
 
 ### Requirements
@@ -230,7 +250,8 @@ in [`SourceModel`](app/src/main/kotlin/org/adaway/model/source/SourceModel.kt).
 | **SOCIAL** | Social media trackers — **may break Facebook/Instagram/WhatsApp** |
 | **DEVICE** | OEM telemetry (Samsung/Xiaomi) — **may break OEM features** |
 | **USER** | Your personal blocked/allowed/redirected rules |
-| **CUSTOM** | Custom sources added via URL |
+| **FILTERLISTS** | Lists imported from the FilterLists.com directory |
+| **CUSTOM** | Custom sources added by URL or from a local file |
 
 Categories describe list topics, not a guarantee of compatibility or safety.
 See the [filter rule capability matrix](docs/filter-rule-capabilities.md) for
@@ -454,13 +475,14 @@ The release workflow verifies the tag with `RELEASE_TAG_PUBLIC_KEY_BASE64`,
 builds `:app:assembleDirectRelease`, and attests the APK, manifest, SBOM, and
 their `.sha256` checksum sidecars.
 
-Before announcing a release, run the post-publish
-[artifact verifier](.github/workflows/verify-release-artifacts.yml), which uploads
+Stable tags stage a candidate; they do not publish a release. Before promotion,
+run the [artifact verifier](.github/workflows/verify-release-artifacts.yml), which uploads
 `release-artifact-verification-report`, and the
 [physical release smoke](.github/workflows/physical-release-smoke.yml), which
 uploads `physical-release-smoke-report`. Full smoke requires an attached physical device
 on a self-hosted runner labeled `android-device`. Follow [RELEASING.md](RELEASING.md)
-for the inputs and final release-readiness aggregation.
+for the inputs, human review and final readiness checks. Verify the published
+assets again after release.
 
 ### Key Dependencies
 
@@ -506,10 +528,14 @@ After an app update, reopen Home. If Android stopped the VPN, use the
 4. After subscribing, the list is enabled and downloading starts automatically.
    See [Source Update Feedback](#source-update-feedback).
 
-For a batch, check the rows you want, then use **Subscribe selected** or
-**Unsubscribe selected**. The selection count clears the checkmarks when tapped.
-**Show subscribed** narrows the view to existing
-subscriptions. Bulk subscribe processes DNS-safe formats by default. Use
+For a batch, turn on **DNS-safe only**, check the rows you want, tap
+**Subscribe selected**, then confirm with **Subscribe**. Tap the selection
+count to clear the checkmarks. **Show subscribed** filters the directory
+without removing anything. To remove one subscription, turn off its switch
+and confirm with **Remove**. To remove several, check them and choose
+**Unsubscribe selected**, then confirm.
+
+Bulk subscribe processes DNS-safe formats by default. Use
 an individual switch to opt into domain extraction from a mixed-format list.
 Selecting a row is not itself a subscription. A browser-only list may have
 no DNS-compatible rules; choosing it cannot make those rules work at the domain level.
@@ -646,25 +672,28 @@ of the replacement schedule.
 
 ### Check If a Domain Is Blocked
 
-**Domain Checker (no API key needed):**
+1. Open **More → Domain Checker** or tap **Check a domain** on Home.
+2. Enter a domain or an HTTP/HTTPS URL without login details. AdAway checks
+   the hostname, not the URL path or port.
+3. Tap **Check**. A **Block rule**, **Redirected** or **Allowed** result lists
+   matching rules and sources. **No matching rule** means none of the current
+   rules decides the result for that hostname.
 
-1. **More → Domain Checker**.
-2. Type any domain (or URL — port is stripped automatically).
-3. Tap **Check** to see **Blocked**, **Redirected**, **Allowed**, **Redirect rejected** or **Unknown** for
-   the active blocking mode. Blocked and redirected results list matching sources;
-   allowed results show the matching allow rules and their sources. **Unknown**
-   means no active rule determines the result.
+This is a preview, not a live connection test. With protection active, the
+new rules apply to DNS queries that reach AdAway. Apps may keep using cached
+answers or existing connections.
 
 Redirects take priority over allow rules. Domain Checker shows the destination
-and identifies matching rules that lost priority. If the VPN rejects an old
-nonpublic destination, it returns a DNS failure instead of forwarding the
-request. Edit the redirect to use a public IP, remove it, or disable its source.
+and identifies matching rules that lost priority. **Redirect rejected** means
+the VPN cannot use that destination. It would return a DNS failure instead of
+forwarding the request. Edit the redirect to use a public IP, remove it, or
+disable its source.
 
 **Remove Allow Rule** is offered only for your exact allow rule on the checked
 domain. It preserves downloaded rules and broader wildcard or suffix allows, so
-the domain can remain allowed after removal. **Block it** is offered for Unknown
-results, not for domains already allowed by a filter.
-Likewise, **Delete rule** is available only for your exact block or redirect;
+the domain can remain allowed after removal. **Block it** is offered for
+**No matching rule**, not for domains already allowed by a filter.
+Likewise, **Delete Rule** is available only for your exact block or redirect;
 broader suffix rules remain intact.
 
 ### Backup & Restore
