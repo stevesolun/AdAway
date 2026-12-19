@@ -44,6 +44,7 @@ COMPAT_CLASSES = (
     "org.adaway.helper.NotificationHelperChannelInstrumentedTest",
     "org.adaway.ui.adware.AdwareRefreshInstrumentedTest",
     "org.adaway.ui.discover.DiscoverStateRegressionInstrumentedTest",
+    "org.adaway.ui.home.HostsStartupCheckInstrumentedTest",
     "org.adaway.ui.hosts.RestoredFileGuidanceInstrumentedTest",
     "org.adaway.ui.hosts.StandaloneSourcesPickerRecreationInstrumentedTest",
     "org.adaway.ui.lists.ListsRuleFixesInstrumentedTest",

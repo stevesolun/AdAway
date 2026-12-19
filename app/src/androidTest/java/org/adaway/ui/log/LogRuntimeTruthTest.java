@@ -16,8 +16,9 @@ import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteException;
 import android.os.Bundle;
-import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
+import android.view.InputDevice;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.ViewGroup;
@@ -26,6 +27,7 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -243,20 +245,8 @@ public class LogRuntimeTruthTest {
                         a.findViewById(R.id.toggle_log_recording).getContentDescription());
             });
             vpn.getEntry(next);
-            AtomicReference<String> swipe = new AtomicReference<>();
-            screen.onActivity(a -> {
-                View panel = a.findViewById(R.id.swipeRefresh);
-                int[] origin = new int[2];
-                panel.getLocationOnScreen(origin);
-                int x = origin[0] + panel.getWidth() / 2;
-                swipe.set("input swipe " + x + " " + (origin[1] + panel.getHeight() / 5)
-                        + " " + x + " " + (origin[1] + panel.getHeight() * 4 / 5) + " 400");
-            });
-            try (var gesture = new ParcelFileDescriptor.AutoCloseInputStream(
-                    InstrumentationRegistry.getInstrumentation().getUiAutomation()
-                            .executeShellCommand(swipe.get()))) {
-                assertEquals(-1, gesture.read());
-            }
+            assertTrue("VPN must record the new request after clear", vpn.getLogs().contains(next));
+            screen.onActivity(LogRuntimeTruthTest::pullToRefresh);
             waitForVisibleText(activity, next);
             screen.onActivity(a -> assertFalse(hasVisibleText(a.getWindow().getDecorView(), LOG_HOST)));
             assertFalse(vpn.getLogs().contains(LOG_HOST));
@@ -271,6 +261,30 @@ public class LogRuntimeTruthTest {
             waitForVisibleText(activity, context.getString(R.string.log_recording_empty));
             assertTrue(vpn.isRecordingLogs());
         }
+    }
+
+    private static void pullToRefresh(LogActivity activity) {
+        SwipeRefreshLayout panel = activity.findViewById(R.id.swipeRefresh);
+        assertFalse("Refresh must be idle before the pull", panel.isRefreshing());
+        int[] origin = new int[2];
+        panel.getLocationInWindow(origin);
+        float x = origin[0] + panel.getWidth() / 2f;
+        // Deliver distinct moves through the real list before releasing, all in one UI turn.
+        int[] actions = {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE,
+                MotionEvent.ACTION_MOVE, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP};
+        float[] positions = {0.2f, 0.4f, 0.6f, 0.8f, 0.8f};
+        long down = SystemClock.uptimeMillis() - (actions.length - 1) * 20L;
+        for (int i = 0; i < actions.length; i++) {
+            MotionEvent event = MotionEvent.obtain(down, down + i * 20L, actions[i],
+                    x, origin[1] + panel.getHeight() * positions[i], 0);
+            try {
+                event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+                activity.dispatchTouchEvent(event);
+            } finally {
+                event.recycle();
+            }
+        }
+        assertTrue("Pull must start a refresh", panel.isRefreshing());
     }
 
     @Test

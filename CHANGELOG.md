@@ -1,5 +1,15 @@
 # Changelog
 
+## 13.5.18
+
+**Release candidate.** Discover now brings the selected category into view
+when the directory loads or you return from Sources. This includes the
+initial “All” category in right-to-left layouts. English source timestamps
+now say how long ago a list was updated.
+
+This replaces the 13.5.17 test candidate, not the public beta. Stable
+publication still requires installation-safety and device checks.
+
 ## 13.5.17
 
 **Release candidate.** The public beta remains available until a signed

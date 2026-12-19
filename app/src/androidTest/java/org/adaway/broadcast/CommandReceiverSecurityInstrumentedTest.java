@@ -2,10 +2,10 @@ package org.adaway.broadcast;
 
 import static android.content.pm.PackageManager.PERMISSION_DENIED;
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -123,17 +123,35 @@ public class CommandReceiverSecurityInstrumentedTest {
                     + " --es COMMAND START");
             assertTrue("Ordered external broadcast did not finish: " + output,
                     output.contains("Broadcast completed:"));
-            CountDownLatch drained = new CountDownLatch(1);
-            AppExecutors.getInstance().diskIO().execute(drained::countDown);
-            assertTrue(drained.await(5, TimeUnit.SECONDS));
-            assertFalse("CommandReceiver must not apply ad blocking for an unpermitted sender.",
-                    recordingAdBlockModel.wasApplied());
-            targetContext.sendBroadcast(intent);
-            assertTrue("Target UID must reach the same receiver and recording model.",
-                    recordingAdBlockModel.awaitCommand(5_000));
+            drainCommandExecutor();
+            assertEquals("An unpermitted sender must not apply ad blocking.",
+                    0, recordingAdBlockModel.applies);
+            assertEquals("An unpermitted sender must not revert ad blocking.",
+                    0, recordingAdBlockModel.reverts);
+
+            // Let the test timeout bound Android delivery, not the executor drain timeout.
+            CountDownLatch broadcastFinished = new CountDownLatch(1);
+            targetContext.sendOrderedBroadcast(intent, null, new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    broadcastFinished.countDown();
+                }
+            }, null, 0, null, null);
+            broadcastFinished.await();
+            drainCommandExecutor();
+            assertEquals("Target UID must reach the same receiver and recording model.",
+                    1, recordingAdBlockModel.applies);
+            assertEquals("START must not revert ad blocking.", 0, recordingAdBlockModel.reverts);
         } finally {
             injectAdBlockModel(application, originalAdBlockModel);
         }
+    }
+
+    private static void drainCommandExecutor() throws InterruptedException {
+        // CommandReceiver queues work on the serial disk executor before onReceive returns.
+        CountDownLatch drained = new CountDownLatch(1);
+        AppExecutors.getInstance().diskIO().execute(drained::countDown);
+        assertTrue("Command executor did not drain.", drained.await(5, TimeUnit.SECONDS));
     }
 
     private static String shell(String command) throws Exception {
@@ -154,9 +172,9 @@ public class CommandReceiverSecurityInstrumentedTest {
     }
 
     private static final class RecordingAdBlockModel extends AdBlockModel {
-        private final CountDownLatch commandLatch = new CountDownLatch(1);
         private final AdBlockMethod method;
-        private volatile boolean applied;
+        private int applies;
+        private int reverts;
 
         private RecordingAdBlockModel(Context context, AdBlockMethod method) {
             super(context);
@@ -170,21 +188,12 @@ public class CommandReceiverSecurityInstrumentedTest {
 
         @Override
         public void apply() throws HostErrorException {
-            this.applied = true;
-            this.commandLatch.countDown();
+            this.applies++;
         }
 
         @Override
         public void revert() throws HostErrorException {
-            this.commandLatch.countDown();
-        }
-
-        private boolean awaitCommand(long timeoutMs) throws InterruptedException {
-            return this.commandLatch.await(timeoutMs, TimeUnit.MILLISECONDS);
-        }
-
-        private boolean wasApplied() {
-            return this.applied;
+            this.reverts++;
         }
 
         @Override

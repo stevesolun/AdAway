@@ -59,6 +59,9 @@ import org.adaway.ui.hosts.DiscoverBulkUpdateRecorder;
 import org.adaway.ui.hosts.FilterSetStore;
 import org.adaway.ui.source.SourceEditActivity;
 import org.adaway.util.AppExecutors;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -665,6 +668,68 @@ public class DiscoverStateRegressionInstrumentedTest {
         networkLanguages = "[{\"id\":3,\"name\":\"German\"},"
                 + "{\"id\":2,\"name\":\"English\"}]";
         assertRefreshRetainsLanguage();
+    }
+
+    @Test
+    public void tabReturnFullyShowsSelectedLateTag() throws JSONException {
+        seedOverflowingTags();
+        try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
+            scenario.onActivity(a -> a.findViewById(R.id.nav_fragment_container)
+                    .setLayoutDirection(View.LAYOUT_DIRECTION_LTR));
+            enterDiscoverTab(scenario);
+            waitForUi(scenario, "late tag laid out", a -> chip(a, 8).isLaidOut());
+            scenario.onActivity(a -> {
+                Chip privacy = chip(a, 8);
+                privacy.requestRectangleOnScreen(new Rect(0, 0, privacy.getWidth(), privacy.getHeight()), true);
+                privacy.performClick();
+                assertTrue(privacy.isChecked());
+            });
+            waitForCount(scenario, 1);
+            scenario.onActivity(a -> a.findViewById(R.id.nav_sources).performClick());
+            waitForUi(scenario, "Sources replaced Discover", a ->
+                    a.findViewById(R.id.hosts_sources_list) != null && a.findViewById(R.id.tagChipGroup) == null);
+            scenario.onActivity(a -> a.findViewById(R.id.nav_discover).performClick());
+            waitForCount(scenario, 1);
+            assertSelectedTagFullyVisible(scenario, 8, View.LAYOUT_DIRECTION_LTR);
+        }
+    }
+
+    @Test
+    public void rtlDiscoverInitiallyFullyShowsAllTag() throws JSONException {
+        seedOverflowingTags();
+        try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
+            scenario.onActivity(a -> a.findViewById(R.id.nav_fragment_container)
+                    .setLayoutDirection(View.LAYOUT_DIRECTION_RTL));
+            enterDiscoverTab(scenario);
+            assertSelectedTagFullyVisible(scenario, 0, View.LAYOUT_DIRECTION_RTL);
+        }
+    }
+
+    private void seedOverflowingTags() throws JSONException {
+        JSONArray tags = new JSONArray();
+        for (int id = 10; id < 30; id++) {
+            tags.put(new JSONObject().put("id", id).put("name", "Directory tag " + id));
+        }
+        JSONArray original = new JSONArray(TAGS);
+        tags.put(original.getJSONObject(0)).put(original.getJSONObject(1));
+        assertTrue(cache.edit().putString("tagsJson", tags.toString()).commit());
+    }
+
+    private static void assertSelectedTagFullyVisible(ActivityScenario<HomeActivity> scenario,
+            int tagId, int direction) {
+        waitForUi(scenario, "checked tag " + tagId + " fully inside the horizontal viewport", a -> {
+            View viewport = a.findViewById(R.id.tagScrollView);
+            Chip selected = chip(a, tagId);
+            if (!selected.isLaidOut() || viewport.isLayoutRequested()) return false;
+            assertEquals(direction, viewport.getLayoutDirection());
+            assertTrue("Tag row must overflow", a.findViewById(R.id.tagChipGroup).getWidth() > viewport.getWidth());
+            assertTrue(selected.isChecked());
+            Rect bounds = new Rect();
+            int[] position = new int[2];
+            selected.getLocationOnScreen(position);
+            return visibleScreenRect(viewport, bounds) && position[0] >= bounds.left
+                    && position[0] + selected.getWidth() <= bounds.right;
+        });
     }
 
     @Test
