@@ -15,6 +15,17 @@
 
 Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
 
+### PR #41 targeted CI repairs, 2026-12-19
+
+- [x] KT-QA-011: the authorized command reached the receiver after the test
+  restored its model. Wait for ordered delivery and verify exact operation
+  counts for the authorized and unpermitted controls.
+- [x] KT-QA-012: test the actual pull-to-refresh transition and confirm the
+  new DNS request is recorded before checking the Log UI.
+- [x] Both affected classes passed 12 tests per device on Android 14 and 17.
+  No app code or release identity changed. A separate worker failed to
+  resolve the SonarQube plugin before testing; keep strict verification.
+
 ### Discover category visibility: 13.5.18 candidate, 2026-12-13
 
 - [x] KT-DISC-003: the signed 13.5.17 retained the selected category but
