@@ -6,8 +6,8 @@ Choose filter lists in Discover or [add your own by URL](#add-a-custom-filter-li
 **[Public beta: 13.5.16b](https://github.com/stevesolun/AdAway/releases/tag/v13.5.16b)** ·
 [Installation](#installing) · [Get started](#getting-started)
 
-> **13.5.18 is a test candidate, not a stable release.** A Galaxy ESET warning
-> remains unresolved. If warned, stop and keep protections on.
+> **13.5.18 is a test candidate, not a stable release.** If you see a security
+> warning, stop and keep protections on.
 > [Report a warning](#download-apk-quickest)
 
 ## Screenshots
@@ -124,8 +124,8 @@ of the file against the release. A matching checksum identifies the file; it
 does not establish that the file is safe. A blocked link and a detection on an
 APK are different issues. Include the release URL, warning source and detection
 name, when available, in a [report](https://github.com/stevesolun/AdAway/issues).
-For ESET Mobile Security, check the existing [Activity Log](https://help.eset.com/ems/12/en-US/activity_log.html)
-under Risk or Warning. Note whether it names Antivirus or Anti-Phishing.
+Check the security app's activity history to see whether it flagged the
+website or the downloaded file.
 Do not post the full log, DNS history, backup or device identifiers.
 
 ### Requirements

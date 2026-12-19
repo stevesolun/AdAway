@@ -32,11 +32,10 @@ Current evidence and lane ownership: `tasks/audit-2026-11-25/README.md`.
   493.46 s and persisted at 497.13 s. 744 DNS queries in 124 rounds,
   no control failures during import. One incomplete probe before
   timing; a valid baseline was established before starting the import.
-- [x] Captured 40 English and Hebrew screens. ESET reported no detections
-  on the hosted file or installed app in the emulator, or on macOS.
-- [ ] S25-AV-001, REL-003/004/005: resolve the original warning and
-  obtain physical smoke, human approval of all 45 UX checks and final
-  readiness for these exact bytes. Stable release remains on hold.
+- [x] Captured 40 English and Hebrew screens on the signed build.
+- [ ] Complete the [stable release checks](../RELEASING.md#stable-releases),
+  including installation safety, physical smoke, human approval of all
+  45 UX checks and final readiness for these exact bytes.
 
 ### PR #41 manual filter check, 2026-12-19
 
